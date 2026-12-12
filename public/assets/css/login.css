@@ -1,0 +1,155 @@
+/* NFA Stock Prediction – login
+   Palette: #222642 ink · #3D5284 blue · #EFEAE4 paper · #DFD2CC sand · #A84848 brick */
+:root {
+    --ink:   #222642;
+    --blue:  #3D5284;
+    --paper: #EFEAE4;
+    --sand:  #DFD2CC;
+    --brick: #A84848;
+}
+
+html, body { height: 100%; }
+
+body {
+    margin: 0;
+    background: linear-gradient(135deg, #ffffff 0%, #f4f6fb 45%, #dde3f1 100%);
+    background-attachment: fixed;
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.login-shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: minmax(360px, 1fr) 1.15fr;
+    gap: 1.5rem;
+    padding: 1.5rem;
+}
+
+/* ---------- Form side ---------- */
+.login-form-side {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.login-card { width: 100%; max-width: 380px; }
+
+.login-logo { width: 88px; height: 88px; display: block; margin-bottom: 1.5rem; }
+
+.login-title {
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 700;
+    font-size: 2.1rem;
+    letter-spacing: -0.01em;
+    margin: 0 0 .35rem;
+    color: var(--ink);
+}
+
+.login-sub { color: var(--blue); margin-bottom: 1.75rem; }
+
+.form-label { font-weight: 600; font-size: .9rem; color: var(--ink); }
+
+.form-control {
+    background: #fff;
+    border: 1px solid var(--sand);
+    border-radius: .6rem;
+    padding: .75rem .9rem;
+    color: var(--ink);
+}
+.form-control::placeholder { color: #9a9399; }
+.form-control:focus {
+    background: #fff;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 .2rem rgba(61, 82, 132, .22);
+    color: var(--ink);
+}
+
+.input-group > .form-control { border-right: 0; }
+.input-group > .toggle-pass {
+    background: #fff;
+    border: 1px solid var(--sand);
+    border-left: 0;
+    border-radius: 0 .6rem .6rem 0;
+    color: var(--blue);
+    padding: 0 .85rem;
+}
+.input-group:focus-within > .form-control,
+.input-group:focus-within > .toggle-pass { border-color: var(--blue); }
+.input-group:focus-within { box-shadow: 0 0 0 .2rem rgba(61, 82, 132, .22); border-radius: .6rem; }
+.input-group > .form-control:focus { box-shadow: none; }
+.toggle-pass:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; }
+.toggle-pass:hover { color: var(--ink); }
+
+.form-control.is-invalid, .was-validated .form-control:invalid {
+    border-color: var(--brick);
+    background-image: none;
+    padding-right: .9rem;
+}
+.invalid-feedback { color: var(--brick); }
+.input-group > .invalid-feedback { flex-basis: 100%; }
+
+.btn-login {
+    background: var(--ink);
+    border: 1px solid var(--ink);
+    color: var(--paper);
+    padding: .8rem 1rem;
+    font-weight: 600;
+    border-radius: .6rem;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.btn-login:hover, .btn-login:focus-visible {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+}
+.btn-login:focus-visible { box-shadow: 0 0 0 .2rem rgba(61, 82, 132, .35); }
+.btn-login[disabled] { opacity: .75; }
+
+.login-alert {
+    background: rgba(168, 72, 72, .10);
+    border: 1px solid var(--brick);
+    color: var(--brick);
+    border-radius: .6rem;
+    font-size: .92rem;
+    padding: .7rem .9rem;
+}
+
+.login-foot { margin: 2.25rem 0 0; font-size: .82rem; color: var(--blue); }
+
+/* ---------- Image side ---------- */
+.login-image-side {
+    position: relative;
+    border-radius: 1.25rem;
+    overflow: hidden;
+    min-height: 360px;
+    display: flex;
+    align-items: flex-end;
+    background:
+        linear-gradient(to top, rgba(34, 38, 66, .94) 0%, rgba(34, 38, 66, .55) 42%, rgba(61, 82, 132, .18) 100%),
+        url("../img/nga-bg.png") center / cover no-repeat;
+    background-color: var(--ink);
+}
+
+.login-image-caption { padding: 2.5rem; max-width: 34rem; color: var(--paper); }
+.login-image-caption h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.9rem;
+    line-height: 1.2;
+    margin: 0 0 .6rem;
+    padding-left: .9rem;
+    border-left: 4px solid var(--brick);   /* NFA red, ties to the logo */
+}
+.login-image-caption p { margin: 0; color: var(--sand); line-height: 1.5; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 991.98px) {
+    .login-shell { grid-template-columns: 1fr; padding: 0; gap: 0; }
+    .login-image-side { display: none; }
+    .login-form-side { padding: 2rem 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}

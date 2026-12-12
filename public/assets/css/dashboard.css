@@ -1,0 +1,20 @@
+:root { --ink:#222642; --blue:#3D5284; --paper:#EFEAE4; --sand:#DFD2CC; --brick:#A84848; }
+
+body {
+    margin: 0;
+    background: linear-gradient(135deg, #ffffff 0%, #f4f6fb 45%, #dde3f1 100%);
+    background-attachment: fixed;
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.app-bar { background: var(--ink); border-bottom: 3px solid var(--brick); }
+.brand { color: var(--paper); font-weight: 600; }
+.brand:hover { color: #fff; }
+.user-name { color: var(--sand); font-size: .92rem; }
+
+.btn-signout { border: 1px solid var(--sand); color: var(--paper); border-radius: .5rem; }
+.btn-signout:hover, .btn-signout:focus-visible { background: var(--paper); color: var(--ink); }
+
+.page-title { font-family: Georgia, "Times New Roman", serif; font-weight: 700; }
+.page-sub { color: var(--blue); }
