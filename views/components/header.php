@@ -7,12 +7,13 @@
 $pageTitle   = $pageTitle   ?? 'Admin';
 $currentPage = $currentPage ?? '';
 
+/* slug => [label, permissions of which one is needed] */
 $navItems = [
-    'dashboard' => 'Dashboard',
-    'users'     => 'Users',
-    'settings'  => 'Settings',
-    'logs'      => 'Activity Logs',
-    'health'    => 'System Health',
+    'dashboard' => ['Dashboard',     ['dashboard.view']],
+    'users'     => ['Users',         ['users.manage']],
+    'settings'  => ['Settings',      ['settings.business', 'settings.security']],
+    'logs'      => ['Activity Logs', ['logs.view']],
+    'health'    => ['System Health', ['health.view']],
 ];
 ?>
 <!DOCTYPE html>
@@ -35,7 +36,10 @@ $navItems = [
         </a>
 
         <nav class="topbar-nav d-flex align-items-center gap-1 flex-grow-1 my-2 my-md-0" aria-label="Main">
-            <?php foreach ($navItems as $slug => $label): ?>
+            <?php foreach ($navItems as $slug => [$label, $needs]):
+                if (!can_any($needs)) {
+                    continue;
+                } ?>
                 <a class="nav-link<?= $currentPage === $slug ? ' active' : '' ?>"
                    <?= $currentPage === $slug ? 'aria-current="page"' : '' ?>
                    href="<?= e(page_url($slug)) ?>"><?= e($label) ?></a>
@@ -43,9 +47,9 @@ $navItems = [
         </nav>
 
         <div class="d-flex align-items-center gap-3 ms-md-auto">
-            <div class="user-role d-none d-md-inline"><?= e(current_role()) ?></div>
+            <div class="user-role"><?= e(current_role()) ?></div>
             <a class="user-link d-none d-md-inline" href="<?= e(page_url('password')) ?>">Change password</a>
-            <a class="btn btn-sm btn-signout" href="<?= e(page_url('logout')) ?>">Sign out</a>
+            <button type="button" class="btn btn-sm btn-signout" data-bs-toggle="modal" data-bs-target="#signoutModal">Sign out</button>
         </div>
     </div>
 </header>

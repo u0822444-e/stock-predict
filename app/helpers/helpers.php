@@ -22,8 +22,20 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 if (!defined('ADMIN_ROLE')) {
     define('ADMIN_ROLE', 'System Administrator');
 }
+if (!defined('MANAGEMENT_ROLE')) {
+    define('MANAGEMENT_ROLE', 'Management');
+}
+if (!defined('ENCODER_ROLE')) {
+    define('ENCODER_ROLE', 'Encoder');
+}
+if (!defined('WINDOW_ROLE')) {
+    define('WINDOW_ROLE', 'Window Staff');
+}
+if (!defined('RESERVATION_ROLE')) {
+    define('RESERVATION_ROLE', 'Reservation Staff');
+}
 if (!defined('USER_ROLES')) {
-    define('USER_ROLES', ['System Administrator', 'Encoder', 'Window Staff', 'Management']);
+    define('USER_ROLES', [ADMIN_ROLE, MANAGEMENT_ROLE, ENCODER_ROLE, WINDOW_ROLE, RESERVATION_ROLE]);
 }
 
 $baseUrl = BASE_URL;
@@ -68,19 +80,77 @@ function current_role(): string
     return (string) ($_SESSION['role'] ?? '');
 }
 
-function require_admin(): void
+/**
+ * What each role may do. Pages ask can('users.manage'), never "is this an admin?",
+ * so changing who may do what is a one-line edit here.
+ *
+ * Modules that are not built yet (inventory.entry, queue.release,
+ * reservations.manage) are listed so the roles are ready for them.
+ */
+function role_permissions(string $role): array
 {
-    if (current_role() === ADMIN_ROLE) {
-        return;
+    static $map = null;
+    if ($map === null) {
+        $map = [
+            ADMIN_ROLE => [
+                'dashboard.view', 'users.manage',
+                'logs.view', 'logs.technical', 'logs.export',
+                'settings.business', 'settings.security',
+                'health.view', 'backup.run',
+            ],
+            MANAGEMENT_ROLE => [
+                'dashboard.view', 'users.manage', 'logs.view', 'settings.business',
+            ],
+            ENCODER_ROLE     => ['inventory.entry'],
+            WINDOW_ROLE      => ['queue.release'],
+            RESERVATION_ROLE => ['reservations.manage'],
+        ];
     }
+    return $map[$role] ?? [];
+}
+
+function can(string $permission): bool
+{
+    return in_array($permission, role_permissions(current_role()), true);
+}
+
+/** True when the signed-in role has at least one of the permissions. */
+function can_any(array $permissions): bool
+{
+    foreach ($permissions as $permission) {
+        if (can($permission)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** First page a signed-in user should see. */
+function landing_page(): string
+{
+    return can('dashboard.view') ? 'dashboard' : 'home';
+}
+
+function access_denied(): void
+{
     http_response_code(403);
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Access denied</title></head>'
         . '<body style="font-family:system-ui,Arial,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">'
         . '<h1 style="font-size:1.3rem">Access denied</h1>'
         . '<p>Your account does not have permission to open this page.</p>'
         . '<p><a href="' . e(app_base()) . '/index.php">Return to the home page</a> | '
-        . '<a href="' . e(page_url('logout')) . '">Sign out</a></p></body></html>';
+        . '<form method="post" action="' . e(page_url('logout')) . '" style="display:inline">' . csrf_field()
+        . '<button type="submit" style="background:none;border:0;padding:0;color:#3D5284;text-decoration:underline;cursor:pointer;font:inherit">Sign out</button>'
+        . '</form></p></body></html>';
     exit;
+}
+
+/** Stop unless the role has at least one of the given permissions. */
+function require_permission(string ...$permissions): void
+{
+    if (!can_any($permissions)) {
+        access_denied();
+    }
 }
 
 function csrf_token(): string

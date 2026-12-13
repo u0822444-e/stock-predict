@@ -6,7 +6,7 @@
  * "Export CSV" downloads the same filtered result (up to 50,000 rows).
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
-require_admin();
+require_permission('logs.view');
 
 $pdo         = db();
 $pageTitle   = 'Audit Logs';
@@ -45,6 +45,15 @@ $pageNo = max(1, (int) ($_GET['p'] ?? 1));
 
 $where  = [];
 $params = [];
+
+/* Only the IT administrator sees technical entries (backups, health checks). */
+$hiddenModules = can('logs.technical') ? [] : ['System Health'];
+foreach ($hiddenModules as $i => $hidden) {
+    $where[] = 'module <> :hm' . $i;
+    $params[':hm' . $i] = $hidden;
+}
+$canExport = can('logs.export');
+
 if (valid_date($from)) {
     $where[] = 'created_at >= :from';
     $params[':from'] = $from . ' 00:00:00';
@@ -80,7 +89,7 @@ $keep = ['from' => $from, 'to' => $to, 'user' => $user, 'module' => $module, 're
 
 /* ---------- CSV export (before any output) ---------- */
 
-if ($pdo && (($_GET['export'] ?? '') === 'csv')) {
+if ($pdo && $canExport && (($_GET['export'] ?? '') === 'csv')) {
     try {
         $st = $pdo->prepare(
             'SELECT created_at, username, action, module, ip_address, status FROM audit_logs'
@@ -120,7 +129,10 @@ $loadError = false;
 
 if ($pdo) {
     try {
-        $modules = $pdo->query('SELECT DISTINCT module FROM audit_logs ORDER BY module')->fetchAll(PDO::FETCH_COLUMN);
+        $modules = array_values(array_diff(
+            $pdo->query('SELECT DISTINCT module FROM audit_logs ORDER BY module')->fetchAll(PDO::FETCH_COLUMN),
+            $hiddenModules
+        ));
 
         $st = $pdo->prepare('SELECT COUNT(*) FROM audit_logs' . $whereSql);
         $st->execute($params);
@@ -194,7 +206,9 @@ if (!$pdo || $loadError) {
             <div class="col-12 col-md-6 d-flex gap-2">
                 <button type="submit" class="btn btn-sm btn-primary">Apply filters</button>
                 <a class="btn btn-sm btn-outline-secondary" href="<?= e(page_url('logs')) ?>">Clear</a>
-                <a class="btn btn-sm btn-outline-secondary ms-md-auto" href="<?= e(page_url('logs', $keep + ['export' => 'csv'])) ?>">Export CSV</a>
+                <?php if ($canExport): ?>
+                    <a class="btn btn-sm btn-outline-secondary ms-md-auto" href="<?= e(page_url('logs', $keep + ['export' => 'csv'])) ?>">Export CSV</a>
+                <?php endif; ?>
             </div>
         </div>
     </form>

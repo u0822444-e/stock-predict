@@ -40,12 +40,13 @@ $loginUser  = $loginUser ?? '';
                     <div class="mb-3">
                         <label class="form-label" for="username">Username</label>
                         <input type="text" id="username" name="username" class="form-control"
-                               value="<?= e($loginUser) ?>" maxlength="30"
+                               value="<?= e($loginUser) ?>" maxlength="30" placeholder="Enter your username"
                                autocomplete="username" autocapitalize="none" spellcheck="false" autofocus required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="password">Password</label>
                         <input type="password" id="password" name="password" class="form-control"
+                               placeholder="Enter your password"
                                autocomplete="current-password" required>
                     </div>
                     <button type="submit" class="btn btn-primary w-100">Sign in</button>
@@ -53,7 +54,7 @@ $loginUser  = $loginUser ?? '';
             </div>
         </div>
         <p class="login-note small text-center mt-3 mb-0">
-            National Food Authority. Authorized use only; activity is logged.
+            National Food Authority. Authorized use only.
         </p>
     </div>
 </main>

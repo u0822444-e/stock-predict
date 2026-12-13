@@ -8,7 +8,7 @@
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 require_once __DIR__ . '/../../app/services/BackupService.php';
-require_admin();
+require_permission('health.view');
 
 $pdo         = db();
 $pageTitle   = 'System Health';

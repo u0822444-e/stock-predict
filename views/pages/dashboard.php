@@ -7,9 +7,10 @@
  * Table definitions are in database/schema.sql.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
-require_admin();
+require_permission('dashboard.view');
 
 $pdo         = db();
+$isTech      = can('health.view');   // IT administrator: sees database, backup and sign-in security figures
 $pageTitle   = 'Dashboard';
 $currentPage = 'dashboard';
 $pageScripts = ['chart.umd.min.js', 'dashboard.js'];
@@ -74,7 +75,7 @@ if ($pdo) {
 
         $recentLogs = $pdo->query(
             'SELECT username, action, module, ip_address, status, created_at
-             FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 10'
+             FROM audit_logs' . ($isTech ? '' : " WHERE module <> 'System Health'") . ' ORDER BY created_at DESC, id DESC LIMIT 10'
         )->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $ex) {
         error_log('[dashboard] ' . $ex->getMessage());
@@ -137,6 +138,10 @@ if ($failedLogins >= 3) {
     $alerts[] = ['warning', $failedLogins . ' failed login attempts in the last 24 hours.', 'Review the audit log for repeated attempts on the same account.', 'logs', 'Audit Logs'];
 }
 
+if (!$isTech) {
+    $alerts = [];   // database, backup and failed-login alerts are for the IT administrator
+}
+
 $roleTotal = array_sum($roleCounts) ?: 1;
 
 require __DIR__ . '/../components/header.php';
@@ -164,9 +169,10 @@ render_page_head(
     <div class="row g-3 mt-0 mb-3">
         <div class="col-lg-4">
             <section class="card h-100" aria-labelledby="status-h">
-                <div class="card-header"><h2 id="status-h" class="card-heading">System status</h2></div>
+                <div class="card-header"><h2 id="status-h" class="card-heading"><?= $isTech ? 'System status' : 'Staff overview' ?></h2></div>
                 <table class="table table-sm status-table mb-0">
                     <tbody>
+                    <?php if ($isTech): ?>
                     <tr>
                         <th scope="row">Database</th>
                         <td>
@@ -194,6 +200,7 @@ render_page_head(
                             <?php endif; ?>
                         </td>
                     </tr>
+                    <?php endif; ?>
                     <tr>
                         <th scope="row">Active sessions</th>
                         <td><?= (int) $activeSess ?> <span class="text-muted">(last 15 min)</span></td>
@@ -202,10 +209,12 @@ render_page_head(
                         <th scope="row">Staff accounts</th>
                         <td><?= (int) $activeUsers ?> active <span class="text-muted">of <?= (int) $totalUsers ?></span></td>
                     </tr>
+                    <?php if ($isTech): ?>
                     <tr>
                         <th scope="row">Failed logins</th>
                         <td><?= (int) $failedLogins ?> <span class="text-muted">(last 24 hr)</span></td>
                     </tr>
+                    <?php endif; ?>
                     </tbody>
                 </table>
             </section>

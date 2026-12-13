@@ -125,7 +125,7 @@ class AuthController
                 ->execute([(int) $u['id']]);
             audit_log($pdo, 'login', 'Signed in', 'Authentication');
 
-            redirect($_SESSION['must_change_password'] ? 'password' : 'dashboard');
+            redirect($_SESSION['must_change_password'] ? 'password' : landing_page());
         } catch (Throwable $ex) {
             error_log('[auth] ' . $ex->getMessage());
             return 'Sign-in is unavailable right now. Try again shortly.';

@@ -11,10 +11,23 @@ require_once __DIR__ . '/app/controllers/AuthController.php';
 $pdo  = db();
 $page = strtolower(preg_replace('/[^a-z]/i', '', (string) ($_GET['page'] ?? '')));
 
-$routes = ['dashboard', 'users', 'settings', 'logs', 'health', 'password'];
+/* page => permissions of which at least one is needed (empty = any signed-in user) */
+$routes = [
+    'dashboard' => ['dashboard.view'],
+    'users'     => ['users.manage'],
+    'settings'  => ['settings.business', 'settings.security'],
+    'logs'      => ['logs.view'],
+    'health'    => ['health.view'],
+    'password'  => [],
+    'home'      => [],
+];
 
 if ($page === 'logout') {
-    AuthController::logout($pdo);   // redirects
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_valid()) {
+        AuthController::logout($pdo);   // redirects
+    }
+    // A plain link or an expired form does not sign anyone out.
+    redirect(!empty($_SESSION['user_id']) ? 'dashboard' : 'login');
 }
 
 /* Not signed in: show the sign-in page. */
@@ -27,21 +40,25 @@ if (!AuthController::check($pdo)) {
 
 /* Signed in. */
 if ($page === '' || $page === 'login') {
-    redirect('dashboard');
+    redirect(landing_page());
 }
 if (!empty($_SESSION['must_change_password']) && $page !== 'password') {
     redirect('password');
 }
 
-if (!in_array($page, $routes, true)) {
+if (!isset($routes[$page])) {
     http_response_code(404);
     $pageTitle   = 'Page not found';
     $currentPage = '';
     require __DIR__ . '/views/components/header.php';
     render_page_head('Page not found');
-    echo '<p>That page does not exist. <a href="' . e(page_url('dashboard')) . '">Go to the dashboard</a>.</p>';
+    echo '<p>That page does not exist. <a href="' . e(page_url(landing_page())) . '">Go back</a>.</p>';
     require __DIR__ . '/views/components/footer.php';
     exit;
+}
+
+if ($routes[$page] && !can_any($routes[$page])) {
+    access_denied();
 }
 
 require __DIR__ . '/views/pages/' . $page . '.php';

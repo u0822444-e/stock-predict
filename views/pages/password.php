@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['must_change_password'] = false;
                 audit_log($pdo, 'update', 'Changed own password', 'Account');
                 flash_set('success', 'Your password has been changed.');
-                redirect('dashboard');
+                redirect(landing_page());
             }
         } catch (Throwable $ex) {
             error_log('[password] ' . $ex->getMessage());

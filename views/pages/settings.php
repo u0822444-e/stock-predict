@@ -8,7 +8,7 @@
  * SELECT setting_value FROM settings WHERE setting_key = ?
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
-require_admin();
+require_permission('settings.business', 'settings.security');
 
 $pdo         = db();
 $pageTitle   = 'Settings';
@@ -37,6 +37,19 @@ $groups = [
         'backup_retention_days'  => ['label' => 'Keep backups for',   'type' => 'int', 'min' => 7, 'max' => 365,     'default' => '30', 'unit' => 'days', 'help' => 'Older backup files are deleted after each backup. The newest successful one is always kept.'],
     ],
 ];
+
+/* Management edits the business settings; the IT administrator also edits security and backup. */
+$groupAccess = [
+    'Service windows'  => 'settings.business',
+    'Stock prediction' => 'settings.business',
+    'Security'         => 'settings.security',
+    'Backup'           => 'settings.security',
+];
+foreach (array_keys($groups) as $groupName) {
+    if (!can($groupAccess[$groupName] ?? 'settings.security')) {
+        unset($groups[$groupName]);
+    }
+}
 
 $defs = [];
 foreach ($groups as $groupDefs) {
@@ -98,7 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
-    if (!isset($errors['window_open']) && !isset($errors['window_close'])
+    if (isset($new['window_open'], $new['window_close'])
+        && !isset($errors['window_open']) && !isset($errors['window_close'])
         && $new['window_open'] >= $new['window_close']) {
         $errors['window_close'] = 'Closing time must be later than opening time.';
     }

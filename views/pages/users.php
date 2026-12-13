@@ -7,7 +7,7 @@
  * the system issues a temporary one that must be changed at first sign-in.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
-require_admin();
+require_permission('users.manage');
 
 $pdo         = db();
 $pageTitle   = 'Users';
