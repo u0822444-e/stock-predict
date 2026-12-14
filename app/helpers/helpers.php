@@ -99,7 +99,8 @@ function role_permissions(string $role): array
                 'health.view', 'backup.run',
             ],
             MANAGEMENT_ROLE => [
-                'dashboard.view', 'users.manage', 'logs.view', 'settings.business',
+                'dashboard.view', 'forecast.view', 'history.manage',
+                'users.manage', 'logs.view', 'settings.business',
             ],
             ENCODER_ROLE     => ['inventory.entry'],
             WINDOW_ROLE      => ['queue.release'],
@@ -128,6 +129,9 @@ function can_any(array $permissions): bool
 /** First page a signed-in user should see. */
 function landing_page(): string
 {
+    if (can('forecast.view')) {
+        return 'forecast';
+    }
     return can('dashboard.view') ? 'dashboard' : 'home';
 }
 

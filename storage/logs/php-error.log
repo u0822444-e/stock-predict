@@ -1,0 +1,23 @@
+[14-Dec-2026 09:20:17 Asia/Manila] [db] Connection failed: SQLSTATE[HY000] [1049] Unknown database 'stock_db'
+[14-Dec-2026 09:34:09 Asia/Manila] PHP Warning:  require(C:\xampp\htdocs\stock-predict/views/pages/forecast.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\index.php on line 66
+[14-Dec-2026 09:34:09 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict/views/pages/forecast.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\index.php:66
+Stack trace:
+#0 {main}
+  thrown in C:\xampp\htdocs\stock-predict\index.php on line 66
+[14-Dec-2026 09:34:28 Asia/Manila] PHP Warning:  require(C:\xampp\htdocs\stock-predict/views/pages/forecast.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\index.php on line 66
+[14-Dec-2026 09:34:28 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict/views/pages/forecast.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\index.php:66
+Stack trace:
+#0 {main}
+  thrown in C:\xampp\htdocs\stock-predict\index.php on line 66
+[14-Dec-2026 09:35:13 Asia/Manila] PHP Warning:  require_once(C:\xampp\htdocs\stock-predict\views\pages/../../app/services/ForecastService.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11
+[14-Dec-2026 09:35:13 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\views\pages/../../app/services/ForecastService.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\views\pages\forecast.php:11
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(66): require()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11
+[14-Dec-2026 09:35:16 Asia/Manila] PHP Warning:  require_once(C:\xampp\htdocs\stock-predict\views\pages/../../app/services/ForecastService.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11
+[14-Dec-2026 09:35:16 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\views\pages/../../app/services/ForecastService.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\views\pages\forecast.php:11
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(66): require()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11

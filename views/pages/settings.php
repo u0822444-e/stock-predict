@@ -22,9 +22,9 @@ $groups = [
         'purchase_limit_kg'      => ['label' => 'Purchase limit per customer', 'type' => 'int', 'min' => 1, 'max' => 1000, 'default' => '50',    'unit' => 'kg', 'help' => 'Maximum quantity released in a single transaction.'],
     ],
     'Stock prediction' => [
-        'forecast_horizon_days'   => ['label' => 'Forecast horizon',          'type' => 'int', 'min' => 7, 'max' => 180, 'default' => '30', 'unit' => 'days',   'help' => 'How far ahead stock levels are projected.'],
-        'history_months'          => ['label' => 'History used for forecasting', 'type' => 'int', 'min' => 3, 'max' => 60, 'default' => '12', 'unit' => 'months', 'help' => 'Older records are ignored by the model.'],
-        'low_stock_threshold_pct' => ['label' => 'Low-stock warning level',   'type' => 'int', 'min' => 1, 'max' => 100, 'default' => '20', 'unit' => '%',      'help' => 'Warn when projected stock falls below this share of warehouse capacity.'],
+        'forecast_horizon_months' => ['label' => 'Forecast horizon',               'type' => 'int', 'min' => 3,  'max' => 24,  'default' => '12', 'unit' => 'months', 'help' => 'How many months ahead the forecast and the stock projection run.'],
+        'history_months'          => ['label' => 'History used for forecasting',   'type' => 'int', 'min' => 24, 'max' => 120, 'default' => '60', 'unit' => 'months', 'help' => 'Only the most recent months are used. At least 24 are needed to detect seasonal patterns.'],
+        'min_cover_months'        => ['label' => 'Safety stock',                   'type' => 'int', 'min' => 1,  'max' => 12,  'default' => '2',  'unit' => 'months of demand', 'help' => 'Projected stock is flagged when it would last fewer months than this.'],
     ],
     'Security' => [
         'session_timeout_min'  => ['label' => 'Session timeout',          'type' => 'int', 'min' => 5,  'max' => 240, 'default' => '30', 'unit' => 'minutes', 'help' => 'Users are signed out after this much inactivity.'],

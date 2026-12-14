@@ -9,7 +9,9 @@ $currentPage = $currentPage ?? '';
 
 /* slug => [label, permissions of which one is needed] */
 $navItems = [
-    'dashboard' => ['Dashboard',     ['dashboard.view']],
+    'dashboard' => ['Dashboard',       ['dashboard.view']],
+    'forecast'  => ['Forecasting',     ['forecast.view']],
+    'history'   => ['Historical Data', ['history.manage']],
     'users'     => ['Users',         ['users.manage']],
     'settings'  => ['Settings',      ['settings.business', 'settings.security']],
     'logs'      => ['Activity Logs', ['logs.view']],
