@@ -2,10 +2,15 @@
 /**
  * views/pages/history.php – monthly stock history that the forecast learns from
  *
- * Management loads one row per commodity per month (kg received, kg released,
- * and optionally the stock left at month end) by CSV import or one at a time.
- * Only completed months are accepted, because a part-month would drag the
- * forecast down. Table definition: schema-forecasting.sql.
+ * One row per commodity per month, in the layout of the facility's own sheet:
+ *   Year | Month | Commodity | Incoming (Farmers) | Outgoing (Consumers)
+ *        | Milling In (Raw to Mill) | Milling Out (Processed) | Ending Stocks
+ *
+ * For each commodity: ending = previous ending + incoming + milling out
+ *                              - outgoing - milling in
+ * The page checks recorded ending stocks against that rule and flags months
+ * that do not add up. Only completed months are accepted, because a part-month
+ * would drag the forecast down. Table definition: schema-forecasting.sql.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 require_permission('history.manage');
@@ -17,6 +22,9 @@ $pageScripts = ['history.js'];
 $perPage     = 24;
 $maxRows     = 5000;
 $lastClosed  = date('Y-m-01', strtotime('first day of last month'));   // newest month that may be added
+
+/* amount in the file => kilograms */
+$units = ['kg' => ['Kilograms (kg)', 1], 'bag' => ['Bags of 50 kg', 50], 'ton' => ['Metric tons', 1000]];
 
 if (!function_exists('parse_month')) {
     /** Accepts 2025-01, 2025-01-31, 1/2025, 1/31/2025, Jan 2025, January 2025, Jan-25. Returns 'Y-m-01' or null. */
@@ -38,18 +46,50 @@ if (!function_exists('parse_month')) {
         }
         return null;
     }
-}
 
-if (!function_exists('parse_kg')) {
-    /** Plain or comma-grouped number, never negative. Returns null when it is not a valid amount. */
-    function parse_kg(string $text): ?float
+    /** A month cell that holds only the month: 1 to 12, January, Jan, Sept. Returns 1 to 12 or null. */
+    function parse_month_part(string $text): ?int
     {
-        $text = str_replace([',', ' '], '', trim($text));
-        if ($text === '' || !preg_match('/^\d+(\.\d{1,2})?$/', $text)) {
+        $text = strtolower(trim($text, " \t."));
+        if ($text === '') {
             return null;
         }
-        $value = (float) $text;
-        return $value <= 999999999999.99 ? $value : null;
+        if (ctype_digit($text)) {
+            $n = (int) $text;
+            return ($n >= 1 && $n <= 12) ? $n : null;
+        }
+        $names = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+        $i = array_search(substr($text, 0, 3), $names, true);
+        return $i === false ? null : $i + 1;
+    }
+
+    /** Year column plus month column, or a month column that holds a full date. Returns 'Y-m-01' or null. */
+    function parse_period(?string $year, string $month): ?string
+    {
+        if ($year !== null && trim($year) !== '') {
+            $year = trim($year);
+            $m = parse_month_part($month);
+            if (!ctype_digit($year) || strlen($year) !== 4 || (int) $year < 1990 || (int) $year > 2100 || $m === null) {
+                return null;
+            }
+            return sprintf('%04d-%02d-01', (int) $year, $m);
+        }
+        return parse_month($month);
+    }
+
+    function is_blank_cell(string $text): bool
+    {
+        return in_array(trim($text), ['', '-', '–', '—'], true);
+    }
+
+    /** Plain or comma-grouped number, never negative. Returns null when it is not a valid amount. */
+    function parse_amount(string $text): ?float
+    {
+        $text = str_replace([',', ' '], '', trim($text));
+        if ($text === '' || !preg_match('/^\d+(\.\d+)?$/', $text)) {
+            return null;
+        }
+        return (float) $text;
     }
 }
 
@@ -59,9 +99,9 @@ if (isset($_GET['template'])) {
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="stock-history-template.csv"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, ['month', 'commodity', 'incoming_kg', 'outgoing_kg', 'ending_stock_kg']);
-    fputcsv($out, ['2025-01', 'Rice', '650000', '820000', '1630000']);
-    fputcsv($out, ['2025-02', 'Rice', '790000', '810000', '1610000']);
+    fputcsv($out, ['Year', 'Month', 'Commodity', 'Incoming (Farmers)', 'Outgoing (Consumers)', 'Milling In (Raw to Mill)', 'Milling Out (Processed)', 'Ending Stocks']);
+    fputcsv($out, [2025, 'January', 'Palay', 2100000, '', 1500000, '', 3400000]);
+    fputcsv($out, [2025, 'January', 'Rice', '', 980000, '', 975000, 2050000]);
     fclose($out);
     exit;
 }
@@ -70,7 +110,7 @@ if (isset($_GET['template'])) {
 
 $importErrors = [];
 $entryErrors  = [];
-$old          = ['month' => '', 'commodity' => 'Rice', 'incoming' => '', 'outgoing' => '', 'ending' => ''];
+$old          = ['month' => '', 'commodity' => 'Rice', 'incoming' => '', 'outgoing' => '', 'mill_in' => '', 'mill_out' => '', 'ending' => ''];
 $reopen       = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -84,9 +124,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $action = (string) ($_POST['action'] ?? '');
-    $upsert = 'INSERT INTO stock_history (commodity, period, incoming_kg, outgoing_kg, ending_stock_kg, source, updated_by, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+    $upsert = 'INSERT INTO stock_history
+                   (commodity, period, incoming_kg, outgoing_kg, milling_in_kg, milling_out_kg, ending_stock_kg, source, updated_by, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                ON DUPLICATE KEY UPDATE incoming_kg = VALUES(incoming_kg), outgoing_kg = VALUES(outgoing_kg),
+                                       milling_in_kg = VALUES(milling_in_kg), milling_out_kg = VALUES(milling_out_kg),
                                        ending_stock_kg = VALUES(ending_stock_kg), source = VALUES(source),
                                        updated_by = VALUES(updated_by), updated_at = NOW()';
 
@@ -95,8 +137,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'import') {
             $reopen = 'importModal';
             $defaultCommodity = trim((string) ($_POST['commodity'] ?? ''));
-            $file = $_FILES['csv'] ?? null;
+            $unitKey = (string) ($_POST['unit'] ?? 'kg');
+            $factor  = $units[$unitKey][1] ?? null;
+            $file    = $_FILES['csv'] ?? null;
 
+            if ($factor === null) {
+                $importErrors[] = 'Choose the unit the amounts in the file are in.';
+            }
             if ($defaultCommodity === '' || mb_strlen($defaultCommodity) > 30) {
                 $importErrors[] = 'Enter a commodity name (up to 30 characters) for rows that do not have one.';
             }
@@ -120,16 +167,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $importErrors[] = 'The file is empty.';
                 } else {
                     $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);   // Excel adds a BOM
+                    // "Incoming (Farmers)" and incoming_kg both become letters and digits only
                     $cols = [];
                     foreach ($header as $i => $name) {
-                        $cols[strtolower(trim((string) $name))] = $i;
+                        $cols[preg_replace('/[^a-z0-9]/', '', strtolower((string) $name))] = $i;
                     }
                     $aliases = [
-                        'month'           => ['month', 'period', 'date'],
-                        'commodity'       => ['commodity'],
-                        'incoming'        => ['incoming_kg', 'incoming', 'received_kg'],
-                        'outgoing'        => ['outgoing_kg', 'outgoing', 'released_kg'],
-                        'ending'          => ['ending_stock_kg', 'ending_stock', 'ending'],
+                        'year'      => ['year'],
+                        'month'     => ['month', 'period', 'date'],
+                        'commodity' => ['commodity'],
+                        'incoming'  => ['incomingfarmers', 'incoming', 'incomingkg', 'farmers', 'receivedkg'],
+                        'outgoing'  => ['outgoingconsumers', 'outgoing', 'outgoingkg', 'consumers', 'releasedkg'],
+                        'mill_in'   => ['millinginrawtomill', 'millingin', 'millinginkg', 'rawtomill', 'tomill'],
+                        'mill_out'  => ['millingoutprocessed', 'millingout', 'millingoutkg', 'processed', 'frommill'],
+                        'ending'    => ['endingstocks', 'endingstock', 'endingstockkg', 'ending'],
                     ];
                     $col = [];
                     foreach ($aliases as $key => $names) {
@@ -140,7 +191,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                         }
                     }
-                    foreach (['month' => 'month', 'incoming' => 'incoming_kg', 'outgoing' => 'outgoing_kg'] as $key => $label) {
+                    $need = ['month' => 'Month', 'incoming' => 'Incoming (Farmers)', 'outgoing' => 'Outgoing (Consumers)'];
+                    foreach ($need as $key => $label) {
                         if (!isset($col[$key])) {
                             $importErrors[] = 'The first row must have a column named "' . $label . '".';
                         }
@@ -152,7 +204,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $seen = [];
                     while (($row = fgetcsv($handle, 0, $delimiter)) !== false) {
                         $line++;
-                        if (count($row) === 1 && trim((string) $row[0]) === '') {
+                        if (count(array_filter($row, function ($c) {
+                            return trim((string) $c) !== '';
+                        })) === 0) {
                             continue;   // blank line
                         }
                         if (count($records) >= $maxRows) {
@@ -163,32 +217,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $get = function (string $key) use ($row, $col): string {
                             return isset($col[$key], $row[$col[$key]]) ? trim((string) $row[$col[$key]]) : '';
                         };
+                        // an empty or "-" amount means none; anything else must be a number
+                        $flowNames = ['incoming' => 'Incoming (Farmers)', 'outgoing' => 'Outgoing (Consumers)',
+                                      'mill_in' => 'Milling In', 'mill_out' => 'Milling Out'];
+                        $flow = function (string $key) use ($get, $factor, &$problems, $flowNames) {
+                            $text = $get($key);
+                            if (is_blank_cell($text)) {
+                                return 0.0;
+                            }
+                            $v = parse_amount($text);
+                            if ($v === null) {
+                                $problems[] = '"' . $text . '" in ' . $flowNames[$key] . ' is not a number of 0 or more';
+                                return 0.0;
+                            }
+                            return round($v * $factor, 2);
+                        };
 
-                        $period    = parse_month($get('month'));
+                        $problems  = [];
+                        $period    = parse_period(isset($col['year']) ? $get('year') : null, $get('month'));
                         $commodity = $get('commodity') !== '' ? $get('commodity') : $defaultCommodity;
-                        $in        = parse_kg($get('incoming'));
-                        $out       = parse_kg($get('outgoing'));
-                        $endText   = $get('ending');
-                        $end       = $endText === '' ? null : parse_kg($endText);
 
-                        $problems = [];
                         if ($period === null) {
-                            $problems[] = 'month "' . $get('month') . '" is not a valid month (use YYYY-MM, for example 2025-01)';
+                            $shown = isset($col['year']) ? trim($get('year') . ' ' . $get('month')) : $get('month');
+                            $problems[] = 'the month "' . $shown . '" is not valid (needs a Year column and a month name or number, or a date like 2025-01)';
                         } elseif ($period > $lastClosed) {
                             $problems[] = 'only completed months can be added (the newest allowed is ' . date('F Y', strtotime($lastClosed)) . ')';
                         }
                         if (mb_strlen($commodity) > 30) {
-                            $problems[] = 'commodity is longer than 30 characters';
+                            $problems[] = 'the commodity is longer than 30 characters';
                         }
-                        if ($in === null) {
-                            $problems[] = 'incoming_kg must be a number of 0 or more';
+
+                        $in      = $flow('incoming');
+                        $out     = $flow('outgoing');
+                        $millIn  = isset($col['mill_in']) ? $flow('mill_in') : 0.0;
+                        $millOut = isset($col['mill_out']) ? $flow('mill_out') : 0.0;
+
+                        $endText = isset($col['ending']) ? $get('ending') : '';
+                        $end = null;
+                        if (!is_blank_cell($endText)) {
+                            $v = parse_amount($endText);
+                            if ($v === null) {
+                                $problems[] = '"' . $endText . '" in Ending Stocks is not a number of 0 or more';
+                            } else {
+                                $end = round($v * $factor, 2);
+                            }
                         }
-                        if ($out === null) {
-                            $problems[] = 'outgoing_kg must be a number of 0 or more';
+                        foreach ([$in, $out, $millIn, $millOut, $end] as $v) {
+                            if ($v !== null && $v > 999999999999.99) {
+                                $problems[] = 'an amount is too large';
+                                break;
+                            }
                         }
-                        if ($endText !== '' && $end === null) {
-                            $problems[] = 'ending_stock_kg must be a number of 0 or more, or left empty';
-                        }
+
                         if (!$problems) {
                             $key = strtolower($commodity) . '|' . $period;
                             if (isset($seen[$key])) {
@@ -199,9 +279,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
 
                         if ($problems) {
-                            $importErrors[] = 'Line ' . $line . ': ' . implode('; ', $problems) . '.';
+                            $importErrors[] = 'Line ' . $line . ': ' . implode('; ', array_unique($problems)) . '.';
                         } else {
-                            $records[] = [$commodity, $period, $in, $out, $end];
+                            $records[] = [$commodity, $period, $in, $out, $millIn, $millOut, $end];
                         }
                     }
                     if (!$records && !$importErrors) {
@@ -215,8 +295,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $new = $updated = $same = 0;
                 $pdo->beginTransaction();
                 $st = $pdo->prepare($upsert);
-                foreach ($records as [$commodity, $period, $in, $out, $end]) {
-                    $st->execute([$commodity, $period, $in, $out, $end, 'import', current_user()]);
+                foreach ($records as [$commodity, $period, $in, $out, $millIn, $millOut, $end]) {
+                    $st->execute([$commodity, $period, $in, $out, $millIn, $millOut, $end, 'import', current_user()]);
                     $n = $st->rowCount();
                     if ($n === 1) {
                         $new++;
@@ -230,9 +310,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $detail = $new . ' new, ' . $updated . ' updated, ' . $same . ' unchanged';
                 audit_log($pdo, $new ? 'create' : 'update',
-                    'Imported ' . count($records) . ' months of stock history from ' . mb_substr(basename((string) $file['name']), 0, 60) . ' (' . $detail . ')',
+                    'Imported ' . count($records) . ' monthly records from ' . mb_substr(basename((string) $file['name']), 0, 60) . ' (' . $detail . ')',
                     'Historical Data');
-                flash_set('success', 'Imported ' . count($records) . ' months: ' . $detail . '.');
+                flash_set('success', 'Imported ' . count($records) . ' rows: ' . $detail . '.');
                 redirect('history');
             }
 
@@ -244,33 +324,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'commodity' => trim((string) ($_POST['commodity'] ?? '')),
                 'incoming'  => trim((string) ($_POST['incoming'] ?? '')),
                 'outgoing'  => trim((string) ($_POST['outgoing'] ?? '')),
+                'mill_in'   => trim((string) ($_POST['mill_in'] ?? '')),
+                'mill_out'  => trim((string) ($_POST['mill_out'] ?? '')),
                 'ending'    => trim((string) ($_POST['ending'] ?? '')),
             ];
             $period = parse_month($old['month']);
-            $in     = parse_kg($old['incoming']);
-            $out    = parse_kg($old['outgoing']);
-            $end    = $old['ending'] === '' ? null : parse_kg($old['ending']);
+            $amount = function (string $text, string $label) use (&$entryErrors): float {
+                if (is_blank_cell($text)) {
+                    return 0.0;
+                }
+                $v = parse_amount($text);
+                if ($v === null || $v > 999999999999.99) {
+                    $entryErrors[] = $label . ' must be a number of 0 or more.';
+                    return 0.0;
+                }
+                return round($v, 2);
+            };
 
             if ($period === null) {
-                $entryErrors[] = 'Choose a valid month.';
+                $entryErrors[] = 'Choose a valid month and year.';
             } elseif ($period > $lastClosed) {
                 $entryErrors[] = 'Only completed months can be added (the newest allowed is ' . date('F Y', strtotime($lastClosed)) . ').';
             }
             if ($old['commodity'] === '' || mb_strlen($old['commodity']) > 30) {
                 $entryErrors[] = 'Enter the commodity (up to 30 characters).';
             }
-            if ($in === null) {
-                $entryErrors[] = 'Incoming must be a number of 0 or more.';
-            }
-            if ($out === null) {
-                $entryErrors[] = 'Outgoing must be a number of 0 or more.';
-            }
-            if ($old['ending'] !== '' && $end === null) {
-                $entryErrors[] = 'Ending stock must be a number of 0 or more, or left empty.';
+            $in      = $amount($old['incoming'], 'Incoming (Farmers)');
+            $out     = $amount($old['outgoing'], 'Outgoing (Consumers)');
+            $millIn  = $amount($old['mill_in'], 'Milling In');
+            $millOut = $amount($old['mill_out'], 'Milling Out');
+            $end     = null;
+            if (!is_blank_cell($old['ending'])) {
+                $end = parse_amount($old['ending']);
+                if ($end === null || $end > 999999999999.99) {
+                    $entryErrors[] = 'Ending Stocks must be a number of 0 or more, or left empty.';
+                }
             }
 
             if (!$entryErrors) {
-                $pdo->prepare($upsert)->execute([$old['commodity'], $period, $in, $out, $end, 'manual', current_user()]);
+                $pdo->prepare($upsert)->execute([$old['commodity'], $period, $in, $out, $millIn, $millOut, $end, 'manual', current_user()]);
                 audit_log($pdo, 'update', 'Saved stock history for ' . $old['commodity'] . ' ' . date('M Y', strtotime($period)), 'Historical Data');
                 flash_set('success', 'Saved ' . $old['commodity'] . ' for ' . date('F Y', strtotime($period)) . '.');
                 redirect('history');
@@ -296,30 +388,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->rollBack();
         }
         error_log('[history] ' . $ex->getMessage());
-        flash_set('danger', 'The change could not be saved. Nothing was changed. Check that schema-forecasting.sql has been run.');
+        $hint = stripos($ex->getMessage(), 'milling') !== false
+            ? ' The milling columns are missing: run schema-forecasting-update.sql in phpMyAdmin.'
+            : ' Check that schema-forecasting.sql has been run.';
+        flash_set('danger', 'The change could not be saved. Nothing was changed.' . $hint);
         redirect('history');
     }
 }
 
 /* ---------- data ---------- */
 
-$fCommodity = trim((string) ($_GET['commodity'] ?? ''));
-$pageNo     = max(1, (int) ($_GET['p'] ?? 1));
-$rows       = [];
-$summary    = [];
+$fCommodity  = trim((string) ($_GET['commodity'] ?? ''));
+$pageNo      = max(1, (int) ($_GET['p'] ?? 1));
+$rows        = [];
+$summary     = [];
 $commodities = [];
-$pg         = paginate(0, 1, $perPage);
-$loadError  = false;
+$pg          = paginate(0, 1, $perPage);
+$loadError   = false;
 
 if ($pdo) {
     try {
-        $summary = $pdo->query(
-            'SELECT commodity, MIN(period) AS first_month, MAX(period) AS last_month, COUNT(*) AS months
-             FROM stock_history GROUP BY commodity ORDER BY commodity'
-        )->fetchAll(PDO::FETCH_ASSOC);
+        // One pass over every month: coverage, gaps, and whether ending stock matches the movements.
+        $scan = $pdo->query(
+            'SELECT commodity, period, incoming_kg, outgoing_kg, milling_in_kg, milling_out_kg, ending_stock_kg
+             FROM stock_history ORDER BY commodity, period LIMIT 50000'
+        );
+        foreach ($scan as $r) {
+            $c = $r['commodity'];
+            $ord = (int) substr($r['period'], 0, 4) * 12 + (int) substr($r['period'], 5, 2);
+            if (!isset($summary[$c])) {
+                $summary[$c] = ['commodity' => $c, 'first' => $r['period'], 'last' => $r['period'], 'months' => 0,
+                                'span' => 0, 'checked' => 0, 'bad' => [], 'prev' => null, 'first_ord' => $ord];
+            }
+            $s = &$summary[$c];
+            if ($s['prev'] !== null && $ord - $s['prev']['ord'] === 1
+                && $s['prev']['end'] !== null && $r['ending_stock_kg'] !== null) {
+                $expected = $s['prev']['end'] + (float) $r['incoming_kg'] + (float) $r['milling_out_kg']
+                          - (float) $r['outgoing_kg'] - (float) $r['milling_in_kg'];
+                $tolerance = max(100.0, 0.01 * abs((float) $r['ending_stock_kg']));
+                $s['checked']++;
+                if (abs((float) $r['ending_stock_kg'] - $expected) > $tolerance) {
+                    $s['bad'][] = $r['period'];
+                }
+            }
+            $s['last'] = $r['period'];
+            $s['months']++;
+            $s['span'] = $ord - $s['first_ord'] + 1;
+            $s['prev'] = ['ord' => $ord, 'end' => $r['ending_stock_kg'] === null ? null : (float) $r['ending_stock_kg']];
+            unset($s);
+        }
+        $summary     = array_values($summary);
         $commodities = array_column($summary, 'commodity');
 
-        $where = '';
+        $where  = '';
         $params = [];
         if ($fCommodity !== '' && in_array($fCommodity, $commodities, true)) {
             $where = ' WHERE commodity = :c';
@@ -333,7 +454,7 @@ if ($pdo) {
         $pg = paginate((int) $st->fetchColumn(), $pageNo, $perPage);
 
         $st = $pdo->prepare(
-            'SELECT id, commodity, period, incoming_kg, outgoing_kg, ending_stock_kg, source, updated_by, updated_at
+            'SELECT id, commodity, period, incoming_kg, outgoing_kg, milling_in_kg, milling_out_kg, ending_stock_kg, source, updated_by, updated_at
              FROM stock_history' . $where . ' ORDER BY period DESC, commodity LIMIT :lim OFFSET :off'
         );
         foreach ($params as $k => $v) {
@@ -349,6 +470,10 @@ if ($pdo) {
     }
 }
 
+$num = function ($v): string {
+    return (float) $v == 0 ? '<span class="text-muted">0</span>' : e(number_format((float) $v, 0));
+};
+
 require __DIR__ . '/../components/header.php';
 
 render_page_head(
@@ -360,16 +485,18 @@ render_page_head(
 render_flash();
 
 if (!$pdo || $loadError) {
-    echo '<div class="alert alert-danger py-2" role="alert">The history could not be loaded. Check that MySQL is running and that '
-        . 'schema-forecasting.sql has been run in the stock_db database.</div>';
+    echo '<div class="alert alert-danger py-2" role="alert">The history could not be loaded. Check that MySQL is running, that '
+        . 'schema-forecasting.sql has been run, and, if the table already existed, schema-forecasting-update.sql.</div>';
     require __DIR__ . '/../components/footer.php';
     return;
 }
 ?>
 
     <div class="alert alert-info py-2 mb-3" role="note">
-        The forecast learns from this data. Enter one row per month for the kilograms received and released
-        (<?= e(date('F Y', strtotime($lastClosed))) ?> is the newest month that can be added). Five or more years gives the best results; at least two are needed to detect seasons.
+        The forecast learns from this data. All amounts are stored in kilograms.
+        <?= e(date('F Y', strtotime($lastClosed))) ?> is the newest month that can be added. Five or more years gives the best results; at least two are needed to detect seasons.
+        Each commodity follows one rule: <strong>ending stock = last ending + incoming + milling out &minus; outgoing &minus; milling in</strong>
+        (palay: farmers in, mill out; rice: mill output in, consumers out).
     </div>
 
     <?php if ($summary): ?>
@@ -378,32 +505,47 @@ if (!$pdo || $loadError) {
         <div class="table-responsive">
             <table class="table table-sm mb-0">
                 <thead>
-                <tr><th>Commodity</th><th>From</th><th>To</th><th class="text-end">Months on file</th><th>Gaps</th></tr>
+                <tr><th>Commodity</th><th>From</th><th>To</th><th class="text-end">Months</th><th>Gaps</th><th>Stock check</th></tr>
                 </thead>
                 <tbody>
                 <?php foreach ($summary as $s):
-                    $span    = (int) ((strtotime($s['last_month']) !== false)
-                        ? (((int) date('Y', strtotime($s['last_month'])) - (int) date('Y', strtotime($s['first_month']))) * 12
-                            + (int) date('n', strtotime($s['last_month'])) - (int) date('n', strtotime($s['first_month'])) + 1)
-                        : 0);
-                    $missing = max(0, $span - (int) $s['months']); ?>
+                    $missing = max(0, $s['span'] - $s['months']);
+                    $badCount = count($s['bad']); ?>
                     <tr>
                         <td><a href="<?= e(page_url('history', ['commodity' => $s['commodity']])) ?>"><?= e($s['commodity']) ?></a></td>
-                        <td><?= e(date('M Y', strtotime($s['first_month']))) ?></td>
-                        <td><?= e(date('M Y', strtotime($s['last_month']))) ?></td>
+                        <td><?= e(date('M Y', strtotime($s['first']))) ?></td>
+                        <td><?= e(date('M Y', strtotime($s['last']))) ?></td>
                         <td class="text-end"><?= (int) $s['months'] ?></td>
                         <td>
                             <?php if ($missing): ?>
-                                <span class="st st-warn"><?= $missing ?> month<?= $missing > 1 ? 's' : '' ?> missing</span>
-                                <span class="text-muted small">(filled by averaging neighbours when forecasting)</span>
+                                <span class="st st-warn"><?= $missing ?> missing</span>
                             <?php else: ?>
                                 <span class="st st-ok">None</span>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <?php if ($s['checked'] === 0): ?>
+                                <span class="text-muted">No consecutive ending stocks to check</span>
+                            <?php elseif ($badCount === 0): ?>
+                                <span class="st st-ok">All <?= (int) $s['checked'] ?> months add up</span>
+                            <?php else: ?>
+                                <span class="st st-warn"><?= $badCount ?> of <?= (int) $s['checked'] ?> months do not add up</span>
+                                <div class="text-muted small">
+                                    e.g. <?= e(implode(', ', array_map(function ($p) {
+                                        return date('M Y', strtotime($p));
+                                    }, array_slice($s['bad'], 0, 4)))) ?>.
+                                    The recorded ending stock differs from last month's plus the movements.
+                                </div>
                             <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
             </table>
+        </div>
+        <div class="card-footer text-muted small">
+            Missing months are filled by averaging the months around them when forecasting. Months that do not add up usually mean a figure was mistyped, a column was filled for the wrong commodity, or stock was adjusted outside these columns.
+            The forecast starts from the latest recorded ending stock, so check those months first.
         </div>
     </section>
     <?php endif; ?>
@@ -424,31 +566,35 @@ if (!$pdo || $loadError) {
             <table class="table table-sm table-hover mb-0">
                 <thead>
                 <tr>
+                    <th>Year</th>
                     <th>Month</th>
                     <th>Commodity</th>
-                    <th class="text-end">Incoming (kg)</th>
-                    <th class="text-end">Outgoing (kg)</th>
-                    <th class="text-end">Ending stock (kg)</th>
+                    <th class="text-end">Incoming (Farmers)</th>
+                    <th class="text-end">Outgoing (Consumers)</th>
+                    <th class="text-end">Milling In (Raw to Mill)</th>
+                    <th class="text-end">Milling Out (Processed)</th>
+                    <th class="text-end">Ending Stocks</th>
                     <th>Source</th>
-                    <th>Last changed</th>
                     <th class="text-end">Actions</th>
                 </tr>
                 </thead>
                 <tbody>
                 <?php if (!$rows): ?>
-                    <tr><td colspan="8" class="text-center text-muted py-4">
+                    <tr><td colspan="10" class="text-center text-muted py-4">
                         No history yet. Use <strong>Import CSV</strong> to load past records, or <strong>Add month</strong> to enter one.
                     </td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $r): $label = date('F Y', strtotime($r['period'])); ?>
                     <tr>
-                        <td class="text-nowrap"><?= e($label) ?></td>
+                        <td><?= e(date('Y', strtotime($r['period']))) ?></td>
+                        <td><?= e(date('F', strtotime($r['period']))) ?></td>
                         <td><?= e($r['commodity']) ?></td>
-                        <td class="text-end"><?= e(number_format((float) $r['incoming_kg'], 0)) ?></td>
-                        <td class="text-end"><?= e(number_format((float) $r['outgoing_kg'], 0)) ?></td>
+                        <td class="text-end"><?= $num($r['incoming_kg']) ?></td>
+                        <td class="text-end"><?= $num($r['outgoing_kg']) ?></td>
+                        <td class="text-end"><?= $num($r['milling_in_kg']) ?></td>
+                        <td class="text-end"><?= $num($r['milling_out_kg']) ?></td>
                         <td class="text-end"><?= $r['ending_stock_kg'] === null ? '<span class="text-muted">Not given</span>' : e(number_format((float) $r['ending_stock_kg'], 0)) ?></td>
-                        <td><?= e(ucfirst($r['source'])) ?></td>
-                        <td class="text-nowrap text-muted small"><?= e($r['updated_by']) ?>, <?= e(date('M j, Y', strtotime($r['updated_at']))) ?></td>
+                        <td title="Last changed by <?= e($r['updated_by']) ?> on <?= e(date('M j, Y', strtotime($r['updated_at']))) ?>"><?= e(ucfirst($r['source'])) ?></td>
                         <td class="text-end text-nowrap table-actions">
                             <button type="button" class="btn btn-link btn-sm"
                                     data-bs-toggle="modal" data-bs-target="#entryModal" data-mode="edit"
@@ -456,6 +602,8 @@ if (!$pdo || $loadError) {
                                     data-commodity="<?= e($r['commodity']) ?>"
                                     data-incoming="<?= e($r['incoming_kg']) ?>"
                                     data-outgoing="<?= e($r['outgoing_kg']) ?>"
+                                    data-mill-in="<?= e($r['milling_in_kg']) ?>"
+                                    data-mill-out="<?= e($r['milling_out_kg']) ?>"
                                     data-ending="<?= e($r['ending_stock_kg'] ?? '') ?>">Edit</button>
                             <form method="post" class="d-inline"
                                   data-confirm-title="Delete record"
@@ -500,21 +648,31 @@ if (!$pdo || $loadError) {
                         </div>
                     <?php endif; ?>
                     <p>
-                        The first row must name the columns. Required: <code>month</code>, <code>incoming_kg</code>, <code>outgoing_kg</code>.
-                        Optional: <code>commodity</code>, <code>ending_stock_kg</code>.
-                        Use months like <code>2025-01</code>. <a href="<?= e(page_url('history', ['template' => 1])) ?>">Download a template</a>.
+                        Save your sheet as CSV with these columns in the first row:
+                        <code>Year</code>, <code>Month</code>, <code>Commodity</code>, <code>Incoming (Farmers)</code>, <code>Outgoing (Consumers)</code>,
+                        <code>Milling In (Raw to Mill)</code>, <code>Milling Out (Processed)</code>, <code>Ending Stocks</code>.
+                        <a href="<?= e(page_url('history', ['template' => 1])) ?>">Download a template</a>.
                     </p>
-                    <p class="text-muted small">
-                        Excel often turns 2025-01 into "Jan-25". That is understood, but if months look wrong, format the month column as Text before typing.
-                        A month that already exists is updated with the new figures. If any row has a problem, nothing is imported.
-                    </p>
+                    <ul class="text-muted small ps-3">
+                        <li>Month can be a name (January, Jan) or a number. If there is no Year column, Month must be a full date such as 2025-01.</li>
+                        <li>Year, Month, Incoming and Outgoing are required. The milling columns and Ending Stocks are optional; an empty cell or "-" counts as 0 (or "not given" for Ending Stocks).</li>
+                        <li>A month that already exists is updated with the new figures. If any row has a problem, nothing is imported.</li>
+                    </ul>
                     <div class="row g-3">
-                        <div class="col-md-7">
+                        <div class="col-md-5">
                             <label class="form-label" for="i-file">CSV file</label>
                             <input type="file" id="i-file" name="csv" class="form-control" accept=".csv,text/csv" required>
                         </div>
-                        <div class="col-md-5">
-                            <label class="form-label" for="i-commodity">Commodity for rows without one</label>
+                        <div class="col-md-4">
+                            <label class="form-label" for="i-unit">Amounts in the file are in</label>
+                            <select id="i-unit" name="unit" class="form-select">
+                                <?php foreach ($units as $key => [$label, $factor]): ?>
+                                    <option value="<?= e($key) ?>"><?= e($label) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="i-commodity">If a row has no commodity</label>
                             <input type="text" id="i-commodity" name="commodity" class="form-control" maxlength="30" value="Rice" list="commodityList" required>
                         </div>
                     </div>
@@ -529,7 +687,7 @@ if (!$pdo || $loadError) {
 
     <!-- Add or edit one month -->
     <div class="modal fade" id="entryModal" tabindex="-1" aria-labelledby="entryTitle" aria-hidden="true"<?= $reopen === 'entryModal' ? ' data-auto-open' : '' ?>>
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-lg">
             <form method="post" class="modal-content" novalidate>
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="save">
@@ -546,26 +704,34 @@ if (!$pdo || $loadError) {
                         </div>
                     <?php endif; ?>
                     <div class="row g-3">
-                        <div class="col-6">
-                            <label class="form-label" for="m-month">Month</label>
+                        <div class="col-md-6">
+                            <label class="form-label" for="m-month">Month and year</label>
                             <input type="month" id="m-month" name="month" class="form-control" max="<?= e(date('Y-m', strtotime($lastClosed))) ?>" value="<?= e($old['month']) ?>" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-md-6">
                             <label class="form-label" for="m-commodity">Commodity</label>
                             <input type="text" id="m-commodity" name="commodity" class="form-control" maxlength="30" list="commodityList" value="<?= e($old['commodity']) ?>" required>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label" for="m-incoming">Incoming (kg)</label>
-                            <input type="number" id="m-incoming" name="incoming" class="form-control" min="0" step="0.01" value="<?= e($old['incoming']) ?>" required>
+                        <div class="col-md-6">
+                            <label class="form-label" for="m-incoming">Incoming (Farmers), kg</label>
+                            <input type="number" id="m-incoming" name="incoming" class="form-control" min="0" step="0.01" value="<?= e($old['incoming']) ?>">
                         </div>
-                        <div class="col-6">
-                            <label class="form-label" for="m-outgoing">Outgoing (kg)</label>
-                            <input type="number" id="m-outgoing" name="outgoing" class="form-control" min="0" step="0.01" value="<?= e($old['outgoing']) ?>" required>
+                        <div class="col-md-6">
+                            <label class="form-label" for="m-outgoing">Outgoing (Consumers), kg</label>
+                            <input type="number" id="m-outgoing" name="outgoing" class="form-control" min="0" step="0.01" value="<?= e($old['outgoing']) ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="m-mill-in">Milling In (Raw to Mill), kg</label>
+                            <input type="number" id="m-mill-in" name="mill_in" class="form-control" min="0" step="0.01" value="<?= e($old['mill_in']) ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="m-mill-out">Milling Out (Processed), kg</label>
+                            <input type="number" id="m-mill-out" name="mill_out" class="form-control" min="0" step="0.01" value="<?= e($old['mill_out']) ?>">
                         </div>
                         <div class="col-12">
-                            <label class="form-label" for="m-ending">Ending stock (kg), optional</label>
+                            <label class="form-label" for="m-ending">Ending Stocks, kg (optional)</label>
                             <input type="number" id="m-ending" name="ending" class="form-control" min="0" step="0.01" value="<?= e($old['ending']) ?>">
-                            <div class="form-text">Stock on hand at the end of the month. Leave empty if unknown.</div>
+                            <div class="form-text">Stock on hand at the end of the month. Leave empty if unknown. Empty amounts above count as 0.</div>
                         </div>
                     </div>
                     <datalist id="commodityList">

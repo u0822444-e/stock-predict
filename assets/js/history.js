@@ -13,6 +13,8 @@ document.addEventListener("DOMContentLoaded", function () {
       commodity: document.getElementById("m-commodity"),
       incoming: document.getElementById("m-incoming"),
       outgoing: document.getElementById("m-outgoing"),
+      millIn: document.getElementById("m-mill-in"),
+      millOut: document.getElementById("m-mill-out"),
       ending: document.getElementById("m-ending"),
     };
 
@@ -32,6 +34,8 @@ document.addEventListener("DOMContentLoaded", function () {
       fields.commodity.value = editing ? button.dataset.commodity : fields.commodity.value || "Rice";
       fields.incoming.value = editing ? button.dataset.incoming : "";
       fields.outgoing.value = editing ? button.dataset.outgoing : "";
+      fields.millIn.value = editing ? button.dataset.millIn : "";
+      fields.millOut.value = editing ? button.dataset.millOut : "";
       fields.ending.value = editing ? button.dataset.ending : "";
     });
   }

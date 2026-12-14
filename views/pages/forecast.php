@@ -42,6 +42,8 @@ $minCover      = min(12, max(1, (int) setting($pdo, 'min_cover_months', '2')));
 $loadError   = false;
 $commodities = [];
 $commodity   = '';
+$outNoun = 'demand';   // what the stock going out is called for this commodity (set below)
+$outDesc = 'released to consumers';
 $fi = $fo = $bi = $bo = $proj = null;
 $si = $so = null;
 $baseStock = null;
@@ -59,7 +61,7 @@ if ($pdo) {
 
         if ($commodity !== '') {
             $st = $pdo->prepare(
-                'SELECT DATE_FORMAT(period, "%Y-%m") AS ym, incoming_kg, outgoing_kg, ending_stock_kg
+                'SELECT DATE_FORMAT(period, "%Y-%m") AS ym, incoming_kg, outgoing_kg, milling_in_kg, milling_out_kg, ending_stock_kg
                  FROM stock_history WHERE commodity = ? ORDER BY period'
             );
             $st->execute([$commodity]);
@@ -68,14 +70,23 @@ if ($pdo) {
             // keep the most recent $historyMonths months
             $lastYm  = $all ? $all[count($all) - 1]['ym'] : null;
             $cutoff  = $lastYm ? ForecastService::addMonths($lastYm, -($historyMonths - 1)) : null;
+            // Stock coming in = from farmers + milled output received; going out = to consumers + sent to the mill.
             $inBy = $outBy = $endBy = [];
+            $sumConsumers = $sumMill = 0.0;
             foreach ($all as $r) {
                 if ($r['ym'] < $cutoff) {
                     continue;
                 }
-                $inBy[$r['ym']]  = (float) $r['incoming_kg'];
-                $outBy[$r['ym']] = (float) $r['outgoing_kg'];
+                $inBy[$r['ym']]  = (float) $r['incoming_kg'] + (float) $r['milling_out_kg'];
+                $outBy[$r['ym']] = (float) $r['outgoing_kg'] + (float) $r['milling_in_kg'];
                 $endBy[$r['ym']] = $r['ending_stock_kg'] === null ? null : (float) $r['ending_stock_kg'];
+                $sumConsumers   += (float) $r['outgoing_kg'];
+                $sumMill        += (float) $r['milling_in_kg'];
+            }
+            if ($sumMill > 0 && $sumConsumers > 0) {
+                [$outNoun, $outDesc] = ['outflow', 'released to consumers and sent to the mill'];
+            } elseif ($sumMill > 0) {
+                [$outNoun, $outDesc] = ['milling', 'sent to the mill'];
             }
 
             $si = ForecastService::fillGaps($inBy);
@@ -193,6 +204,7 @@ if ($fcReady) {
         'demand' => ['labels' => $labels, 'actual' => $actual, 'forecast' => $forecast, 'low' => $low, 'high' => $high],
         'stock'  => $stockChart,
         'cover'  => $minCover,
+        'noun'   => $outNoun,
     ];
 }
 $footerInline = $chart ? 'window.FORECAST = ' . json_encode($chart, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';' : '';
@@ -272,7 +284,7 @@ endif;
     <?php endif; ?>
     <?php if (!$proj): ?>
         <div class="alert alert-info py-2 mb-2" role="note">
-            No ending stock is on file for <?= e($commodity) ?>, so only the supply and demand forecast is shown.
+            No ending stock is on file for <?= e($commodity) ?>, so only the incoming and <?= e($outNoun) ?> forecast is shown.
             Add ending stock figures in <a class="alert-link" href="<?= e(page_url('history')) ?>">Historical Data</a> to see the stock projection and purchase guidance.
         </div>
     <?php endif; ?>
@@ -304,7 +316,7 @@ endif;
                         </tr>
                     <?php endif; ?>
                     <tr>
-                        <th scope="row">Expected demand, next <?= (int) $horizon ?> months</th>
+                        <th scope="row">Expected <?= e($outNoun) ?>, next <?= (int) $horizon ?> months</th>
                         <td><?= e(fc_kg($demandTotal)) ?>
                             <div class="text-muted"><?= e(fc_kg($demandTotal / $horizon)) ?> a month on average</div></td>
                     </tr>
@@ -312,7 +324,7 @@ endif;
                         <tr>
                             <th scope="row">Months of cover now</th>
                             <td><?= e(number_format($cover, 1)) ?> months
-                                <div class="text-muted">at the expected demand for the next 3 months</div></td>
+                                <div class="text-muted">at the expected <?= e($outNoun) ?> for the next 3 months</div></td>
                         </tr>
                     <?php endif; ?>
                     <?php if ($proj): ?>
@@ -325,7 +337,7 @@ endif;
                                     <span class="st st-ok">Not within <?= (int) $horizon ?> months</span>
                                 <?php endif; ?>
                                 <?php if ($cautiousBelow && $cautiousBelow !== $proj['first_below']): ?>
-                                    <div class="text-muted">If demand runs high: <?= e(fc_month($cautiousBelow)) ?></div>
+                                    <div class="text-muted">If <?= e($outNoun) ?> runs high: <?= e(fc_month($cautiousBelow)) ?></div>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -339,7 +351,7 @@ endif;
                         </tr>
                     <?php endif; ?>
                     <tr>
-                        <th scope="row">Demand forecast accuracy</th>
+                        <th scope="row"><?= e(ucfirst($outNoun)) ?> forecast accuracy</th>
                         <td>
                             <?php if ($bo): ?>
                                 Off by <?= e(number_format($bo['mape'], 1)) ?>% on average
@@ -356,11 +368,11 @@ endif;
 
         <div class="col-lg-8">
             <section class="card h-100" aria-labelledby="dem-h">
-                <div class="card-header"><h2 id="dem-h" class="card-heading">Monthly demand (stock released)</h2></div>
+                <div class="card-header"><h2 id="dem-h" class="card-heading">Monthly <?= e($outNoun) ?>: stock <?= e($outDesc) ?></h2></div>
                 <div class="card-body">
                     <div class="chart-box">
                         <canvas id="demandChart" role="img"
-                                aria-label="Line chart of monthly stock released, past and forecast, with an 80 percent range"></canvas>
+                                aria-label="Line chart of monthly stock going out, past and forecast, with an 80 percent range"></canvas>
                     </div>
                 </div>
             </section>
@@ -385,7 +397,7 @@ endif;
                 <div class="card-header"><h2 id="sea-h" class="card-heading">Seasonal pattern</h2></div>
                 <?php if ($seasonal): ?>
                     <table class="table table-sm mb-0">
-                        <thead><tr><th>Month</th><th class="text-end">Demand</th><th class="text-end">Incoming</th></tr></thead>
+                        <thead><tr><th>Month</th><th class="text-end"><?= e(ucfirst($outNoun)) ?></th><th class="text-end">Incoming</th></tr></thead>
                         <tbody>
                         <?php foreach ($monthNames as $m => $name):
                             $d = ($fo['indices'][$m] - 1) * 100;
@@ -399,7 +411,7 @@ endif;
                         </tbody>
                     </table>
                     <div class="card-footer text-muted small">
-                        How far each month usually sits above or below an average month. Highlighted: demand at least 5% above average.
+                        How far each month usually sits above or below an average month. Highlighted: <?= e($outNoun) ?> at least 5% above average.
                     </div>
                 <?php else: ?>
                     <div class="card-body text-muted">Needs 24 months of history to detect a seasonal pattern.</div>
@@ -417,8 +429,8 @@ endif;
                 <tr>
                     <th>Month</th>
                     <th class="text-end">Expected incoming (kg)</th>
-                    <th class="text-end">Expected demand (kg)</th>
-                    <th class="text-end">Demand range (kg)</th>
+                    <th class="text-end">Expected <?= e($outNoun) ?> (kg)</th>
+                    <th class="text-end"><?= e(ucfirst($outNoun)) ?> range (kg)</th>
                     <?php if ($proj): ?>
                         <th class="text-end">Projected stock (kg)</th>
                         <th class="text-end">Safety level (kg)</th>
@@ -451,8 +463,8 @@ endif;
             </table>
         </div>
         <div class="card-footer text-muted small">
-            Projected stock = last stock on hand plus expected incoming minus expected demand. Suggested receipts are the extra stock that would have to arrive that month
-            to keep at least <?= (int) $minCover ?> months of demand on hand, rounded up to whole <?= (int) ForecastService::BAG_KG ?> kg bags. They are guidance for planning, not an order.
+            Projected stock = last stock on hand plus expected incoming minus expected <?= e($outNoun) ?>. Incoming is stock from farmers plus milled output received; <?= e($outNoun) ?> is stock <?= e($outDesc) ?>. Suggested receipts are the extra stock that would have to arrive that month
+            to keep at least <?= (int) $minCover ?> months of <?= e($outNoun) ?> on hand, rounded up to whole <?= (int) ForecastService::BAG_KG ?> kg bags. They are guidance for planning, not an order.
         </div>
     </section>
 
@@ -462,7 +474,7 @@ endif;
             <div class="card-body pb-2">
                 <p class="mb-2">
                     To check the method, the most recent <?= (int) $bo['months'] ?> months were hidden from it and forecast from the history before them.
-                    For demand, the forecast was off by <strong><?= e(number_format($bo['mape'], 1)) ?>%</strong> on average
+                    For <?= e($outNoun) ?>, the forecast was off by <strong><?= e(number_format($bo['mape'], 1)) ?>%</strong> on average
                     (simply repeating the same month a year earlier would have been off by <?= e(number_format($bo['naive_mape'], 1)) ?>%).
                     The actual figure landed inside the stated range in <strong><?= (int) $bo['inside'] ?> of <?= (int) $bo['months'] ?></strong> months, and the forecast ran
                     <?= $bo['bias'] > 0 ? 'high' : 'low' ?> by <?= e(number_format(abs($bo['bias']), 1)) ?>% on average.
@@ -479,7 +491,7 @@ endif;
                     <thead>
                     <tr>
                         <th>Month</th>
-                        <th class="text-end">Actual demand (kg)</th>
+                        <th class="text-end">Actual <?= e($outNoun) ?> (kg)</th>
                         <th class="text-end">Forecast (kg)</th>
                         <th class="text-end">Difference</th>
                         <th>In range</th>

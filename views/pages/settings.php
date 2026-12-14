@@ -24,7 +24,7 @@ $groups = [
     'Stock prediction' => [
         'forecast_horizon_months' => ['label' => 'Forecast horizon',               'type' => 'int', 'min' => 3,  'max' => 24,  'default' => '12', 'unit' => 'months', 'help' => 'How many months ahead the forecast and the stock projection run.'],
         'history_months'          => ['label' => 'History used for forecasting',   'type' => 'int', 'min' => 24, 'max' => 120, 'default' => '60', 'unit' => 'months', 'help' => 'Only the most recent months are used. At least 24 are needed to detect seasonal patterns.'],
-        'min_cover_months'        => ['label' => 'Safety stock',                   'type' => 'int', 'min' => 1,  'max' => 12,  'default' => '2',  'unit' => 'months of demand', 'help' => 'Projected stock is flagged when it would last fewer months than this.'],
+        'min_cover_months'        => ['label' => 'Safety stock',                   'type' => 'int', 'min' => 1,  'max' => 12,  'default' => '2',  'unit' => 'months', 'help' => 'Projected stock is flagged when it would last fewer months than this at the expected rate of stock going out (consumer demand, or milling for palay).'],
     ],
     'Security' => [
         'session_timeout_min'  => ['label' => 'Session timeout',          'type' => 'int', 'min' => 5,  'max' => 240, 'default' => '30', 'unit' => 'minutes', 'help' => 'Users are signed out after this much inactivity.'],

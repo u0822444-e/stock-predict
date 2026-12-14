@@ -166,7 +166,7 @@ document.addEventListener("DOMContentLoaded", function () {
             tension: 0.15,
           },
           {
-            label: "If demand runs high",
+            label: "If " + (data.noun || "demand") + " runs high",
             data: s.cautious,
             borderColor: "#c58a8a",
             backgroundColor: "#c58a8a",
