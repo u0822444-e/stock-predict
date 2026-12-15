@@ -282,6 +282,85 @@ class ForecastService
         ];
     }
 
+    /**
+     * Turn the forecast into a preparation calendar: which upcoming months need
+     * attention, why, and when to start getting ready.
+     *
+     * A month is flagged when
+     *   stockout - projected stock runs out
+     *   low      - projected stock is under the safety level
+     *   watch    - stock is enough as expected but would fall short if that one
+     *              month's outflow came in at the top of its range
+     *   high     - outflow is seasonally high: the month usually runs at least
+     *              $highPct percent above an average month
+     * "level" is the most serious flag, in the order above.
+     *
+     * @param array      $outPoints  forecast outflow points
+     * @param array|null $projRows   rows from project(), or null when there is no starting stock
+     * @param array|null $outIndices seasonal indices for outflow (0 = January), or null
+     * @return array[] one entry per forecast month
+     */
+    public static function preparation(array $outPoints, ?array $projRows, ?array $outIndices, float $highPct, int $leadMonths, string $currentYm): array
+    {
+        $result      = [];
+        $lastReceipt = null;   // month of the most recent suggested purchase
+        foreach ($outPoints as $i => $o) {
+            $month    = $o['month'];
+            $calIdx   = (int) substr($month, 5, 2) - 1;
+            $indexPct = $outIndices ? ($outIndices[$calIdx] - 1) * 100 : null;
+            $row      = $projRows[$i] ?? null;
+
+            $flags  = [];
+            $level  = 'ok';
+            $buffer = 0.0;
+            if ($row) {
+                if ($row['status'] === 'stockout') {
+                    $flags[] = 'stockout';
+                    $level   = 'stockout';
+                } elseif ($row['status'] === 'below') {
+                    $flags[] = 'low';
+                    $level   = 'low';
+                } else {
+                    // a close call: one high month would push stock under the safety level
+                    $gap = $row['safety'] - ($row['stock'] - ($row['out_high'] - $row['outgoing']));
+                    if ($gap > 0) {
+                        $flags[] = 'watch';
+                        $level   = 'watch';
+                        $buffer  = ceil($gap / self::BAG_KG) * self::BAG_KG;
+                    }
+                }
+            }
+            if ($indexPct !== null && $indexPct >= $highPct) {
+                $flags[] = 'high';
+                if ($level === 'ok') {
+                    $level = 'high';
+                }
+            }
+
+            if ($row && $row['receipt'] > 0) {
+                $lastReceipt = $month;
+            }
+            // low months with no purchase of their own are covered by an earlier one
+            $coveredBy = ($row && in_array($level, ['low', 'stockout'], true) && $row['receipt'] <= 0) ? $lastReceipt : null;
+
+            $prepareBy = self::addMonths($month, -max(0, $leadMonths));
+            $result[] = [
+                'month'      => $month,
+                'level'      => $level,
+                'flags'      => $flags,
+                'index_pct'  => $indexPct,
+                'outflow'    => $o['value'],
+                'cover'      => ($row && $o['value'] > 0) ? $row['stock'] / $o['value'] : null,
+                'receipt'    => $row ? $row['receipt'] : 0.0,
+                'buffer'     => $buffer,
+                'covered_by' => $coveredBy,
+                'prepare_by' => $prepareBy,
+                'overdue'    => $prepareBy < $currentYm,   // the lead time has already started
+            ];
+        }
+        return $result;
+    }
+
     /* ---------- internals ---------- */
 
     /**

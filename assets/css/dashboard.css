@@ -89,7 +89,7 @@ a:focus-visible,
 }
 .user-role {
     color: var(--sand);
-    font-size: .85rem;
+    font-size: .78rem;
 }
 
 .user-link {
@@ -204,6 +204,61 @@ a:focus-visible,
 .st-ok   { color: var(--ok); }
 .st-warn { color: var(--warn); }
 .st-bad  { color: var(--bad); }
+.st-info { color: #243a6b; }
+
+/* Inventory entry */
+.type-picker {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .4rem;
+}
+.type-picker .btn {
+    padding: .55rem .5rem;
+    font-size: .9rem;
+    line-height: 1.2;
+}
+.btn-outline-primary {
+    color: var(--blue);
+    border-color: var(--blue);
+}
+.btn-outline-primary:hover { background: #eef1f8; color: var(--blue-dark); border-color: var(--blue); }
+.btn-check:checked + .btn-outline-primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+}
+.btn-check:focus-visible + .btn { outline: 2px solid #8fa5d6; outline-offset: 2px; }
+.input-xl {
+    font-size: 1.6rem;
+    padding: .45rem .75rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.ledger-table .row-void > td { color: var(--muted); }
+.ledger-table .row-void > td:not(:last-child) { text-decoration: line-through; text-decoration-color: #b9bfcb; }
+.ledger-table .remarks-row > td { border-top: 0; padding-top: 0; }
+
+/* Colour key under the preparation chart */
+.legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem 1.1rem;
+    margin: .5rem 0 .25rem;
+    color: var(--muted);
+    font-size: .8rem;
+}
+.swatch {
+    display: inline-block;
+    width: .75rem;
+    height: .75rem;
+    margin-right: .35rem;
+    vertical-align: -1px;
+}
+.sw-stockout { background: #b42323; }
+.sw-low      { background: #d08a1f; }
+.sw-watch    { background: #e3c77a; }
+.sw-high     { background: #7f93bf; }
+.sw-ok       { background: #c3cad8; }
 
 /* Alerts */
 

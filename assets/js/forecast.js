@@ -138,6 +138,70 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  // ---- Preparation: months of cover for each upcoming month, coloured by what the month needs ----
+  var prepCanvas = document.getElementById("prepChart");
+  if (prepCanvas && data.prep) {
+    var p = data.prep;
+    var LEVEL_COLORS = {
+      stockout: "#b42323",
+      low: "#d08a1f",
+      watch: "#e3c77a",
+      high: "#7f93bf",
+      ok: "#c3cad8",
+    };
+    var prepOptions = baseOptions();
+    prepOptions.scales.y.title.text = "Months of stock cover";
+    prepOptions.scales.y.ticks.callback = function (v) {
+      return Number(v).toLocaleString();
+    };
+    prepOptions.plugins.legend.display = false;
+    prepOptions.plugins.tooltip.callbacks = {
+      label: function (ctx) {
+        if (ctx.dataset.type === "line") {
+          return ctx.dataset.label;
+        }
+        return "Stock cover: " + Number(ctx.parsed.y).toLocaleString() + " months";
+      },
+      afterLabel: function (ctx) {
+        var note = p.notes[ctx.dataIndex];
+        return ctx.dataset.type === "line" || !note ? "" : note;
+      },
+    };
+    new Chart(prepCanvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: p.labels,
+        datasets: [
+          {
+            type: "bar",
+            label: "Months of cover",
+            data: p.cover,
+            backgroundColor: p.levels.map(function (l) {
+              return LEVEL_COLORS[l] || LEVEL_COLORS.ok;
+            }),
+            borderWidth: 0,
+            order: 2,
+          },
+          {
+            type: "line",
+            label: data.cover + "-month safety level",
+            data: p.labels.map(function () {
+              return data.cover;
+            }),
+            borderColor: "#8a5a00",
+            backgroundColor: "#8a5a00",
+            borderWidth: 1.5,
+            borderDash: [5, 4],
+            pointRadius: 0,
+            tension: 0,
+            order: 1,
+          },
+        ],
+      },
+      options: prepOptions,
+    });
+  }
+
   // ---- Stock: actual, projection, cautious case and safety level ----
   if (stockCanvas && data.stock) {
     var s = data.stock;
@@ -166,7 +230,7 @@ document.addEventListener("DOMContentLoaded", function () {
             tension: 0.15,
           },
           {
-            label: "If " + (data.noun || "demand") + " runs high",
+            label: "Stress case: " + (data.noun || "demand") + " at the top of its range every month",
             data: s.cautious,
             borderColor: "#c58a8a",
             backgroundColor: "#c58a8a",

@@ -1,0 +1,116 @@
+/* Queue slip: readable on screen, fits an 80 mm receipt printer or a plain A4 sheet. */
+:root { --ink: #222642; --muted: #5f6877; }
+
+* { box-sizing: border-box; }
+
+body.ticket-page {
+    margin: 0;
+    padding: 1rem;
+    background: #f3f4f6;
+    color: #1f2430;
+    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 14px;
+}
+
+.toolbar {
+    max-width: 22rem;
+    margin: 0 auto 1rem;
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+}
+.toolbar button {
+    background: #3D5284;
+    color: #fff;
+    border: 0;
+    border-radius: 2px;
+    padding: .5rem 1rem;
+    font: inherit;
+    cursor: pointer;
+}
+.toolbar a { color: #3D5284; }
+
+.cancelled-note {
+    max-width: 22rem;
+    margin: 0 auto 1rem;
+    padding: .5rem .75rem;
+    background: #fbeaea;
+    border: 1px solid #e4b4b4;
+    color: #6e1c1c;
+}
+
+.slip {
+    width: 22rem;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 1rem 1.1rem;
+    background: #fff;
+    border: 1px solid #d5d9e0;
+}
+
+.slip-head {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding-bottom: .75rem;
+    border-bottom: 2px solid var(--ink);
+    line-height: 1.3;
+}
+
+.slip-label {
+    margin-top: .9rem;
+    text-align: center;
+    color: var(--muted);
+    font-size: .85rem;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+}
+.slip-number {
+    text-align: center;
+    font-size: 4.2rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: .02em;
+    color: var(--ink);
+}
+.slip-line {
+    text-align: center;
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin-bottom: .75rem;
+}
+
+.slip-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: .75rem;
+}
+.slip-table th,
+.slip-table td {
+    padding: .3rem 0;
+    vertical-align: top;
+    border-top: 1px solid #e6e9ee;
+    text-align: left;
+}
+.slip-table th {
+    width: 32%;
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.slip-note { margin: .5rem 0; font-size: .95rem; }
+.slip-small { margin: .25rem 0 .75rem; color: var(--muted); font-size: .8rem; }
+.slip-foot {
+    padding-top: .5rem;
+    border-top: 1px dashed #aab0bd;
+    color: var(--muted);
+    font-size: .75rem;
+}
+
+@media print {
+    @page { margin: 6mm; }
+    body.ticket-page { background: #fff; padding: 0; }
+    .no-print { display: none !important; }
+    .slip { border: 0; width: 72mm; padding: 0; margin: 0 auto; }
+    .slip-number { font-size: 3.6rem; }
+}

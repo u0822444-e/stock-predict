@@ -25,6 +25,11 @@ $groups = [
         'forecast_horizon_months' => ['label' => 'Forecast horizon',               'type' => 'int', 'min' => 3,  'max' => 24,  'default' => '12', 'unit' => 'months', 'help' => 'How many months ahead the forecast and the stock projection run.'],
         'history_months'          => ['label' => 'History used for forecasting',   'type' => 'int', 'min' => 24, 'max' => 120, 'default' => '60', 'unit' => 'months', 'help' => 'Only the most recent months are used. At least 24 are needed to detect seasonal patterns.'],
         'min_cover_months'        => ['label' => 'Safety stock',                   'type' => 'int', 'min' => 1,  'max' => 12,  'default' => '2',  'unit' => 'months', 'help' => 'Projected stock is flagged when it would last fewer months than this at the expected rate of stock going out (consumer demand, or milling for palay).'],
+        'high_demand_pct'         => ['label' => 'High-demand threshold',          'type' => 'int', 'min' => 5,  'max' => 50,  'default' => '10', 'unit' => '%',      'help' => 'A month is marked high demand when it usually runs at least this far above an average month.'],
+        'lead_time_months'        => ['label' => 'Purchasing lead time',           'type' => 'int', 'min' => 0,  'max' => 6,   'default' => '1',  'unit' => 'months', 'help' => 'How many months before stock is needed that purchasing should start.'],
+    ],
+    'Inventory entry' => [
+        'large_entry_kg' => ['label' => 'Large-entry warning', 'type' => 'int', 'min' => 1000, 'max' => 5000000, 'default' => '100000', 'unit' => 'kg', 'help' => 'Encoders must tick a box to confirm any single weighing above this, which catches typing errors.'],
     ],
     'Security' => [
         'session_timeout_min'  => ['label' => 'Session timeout',          'type' => 'int', 'min' => 5,  'max' => 240, 'default' => '30', 'unit' => 'minutes', 'help' => 'Users are signed out after this much inactivity.'],
@@ -42,6 +47,7 @@ $groups = [
 $groupAccess = [
     'Service windows'  => 'settings.business',
     'Stock prediction' => 'settings.business',
+    'Inventory entry'  => 'settings.business',
     'Security'         => 'settings.security',
     'Backup'           => 'settings.security',
 ];

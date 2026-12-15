@@ -1,7 +1,7 @@
 <?php
 /**
  * views/pages/home.php – landing page for roles that have no administrator pages.
- * Encoder, Window Staff and Reservation Staff land here until their modules exist.
+ * Window Staff and Reservation Staff land here until their modules exist.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 
@@ -9,7 +9,6 @@ $pageTitle   = 'Home';
 $currentPage = 'home';
 
 $modules = [
-    ENCODER_ROLE     => 'Inventory',
     WINDOW_ROLE      => 'Queueing and Release',
     RESERVATION_ROLE => 'Reservation',
 ];

@@ -14,6 +14,7 @@ $page = strtolower(preg_replace('/[^a-z]/i', '', (string) ($_GET['page'] ?? ''))
 /* page => permissions of which at least one is needed (empty = any signed-in user) */
 $routes = [
     'dashboard' => ['dashboard.view'],
+    'inventory' => ['inventory.entry', 'inventory.view'],
     'forecast'  => ['forecast.view'],
     'history'   => ['history.manage'],
     'users'     => ['users.manage'],

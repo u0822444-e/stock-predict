@@ -13,6 +13,7 @@
  * would drag the forecast down. Table definition: schema-forecasting.sql.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
+require_once __DIR__ . '/../../app/services/InventoryService.php';
 require_permission('history.manage');
 
 $pdo         = db();
@@ -368,6 +369,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect('history');
             }
 
+        /* ----- close a month from the inventory ledger ----- */
+        } elseif ($action === 'close_month') {
+            $ym = (string) ($_POST['month'] ?? '');
+            $r  = InventoryService::closeMonth($pdo, $ym, current_user());
+            if ($r['ok']) {
+                $names = implode(', ', array_column($r['rows'], 'commodity'));
+                audit_log($pdo, 'create', 'Closed ' . date('F Y', strtotime($ym . '-01')) . ' from inventory entries (' . $names . ')', 'Historical Data');
+                flash_set('success', 'Closed ' . date('F Y', strtotime($ym . '-01')) . ' from inventory entries: ' . $names . '. The figures are now in the monthly records below.');
+            } else {
+                flash_set('danger', $r['error']);
+            }
+            redirect('history');
+
         /* ----- delete one month ----- */
         } elseif ($action === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
@@ -405,6 +419,8 @@ $summary     = [];
 $commodities = [];
 $pg          = paginate(0, 1, $perPage);
 $loadError   = false;
+$histKeys    = [];     // 'Commodity|Y-m' => true, for every month on file
+$ledgerMonths = [];    // completed months that have inventory entries
 
 if ($pdo) {
     try {
@@ -420,6 +436,7 @@ if ($pdo) {
                 $summary[$c] = ['commodity' => $c, 'first' => $r['period'], 'last' => $r['period'], 'months' => 0,
                                 'span' => 0, 'checked' => 0, 'bad' => [], 'prev' => null, 'first_ord' => $ord];
             }
+            $histKeys[$c . '|' . substr($r['period'], 0, 7)] = true;
             $s = &$summary[$c];
             if ($s['prev'] !== null && $ord - $s['prev']['ord'] === 1
                 && $s['prev']['end'] !== null && $r['ending_stock_kg'] !== null) {
@@ -439,6 +456,29 @@ if ($pdo) {
         }
         $summary     = array_values($summary);
         $commodities = array_column($summary, 'commodity');
+
+        // Months entered through the Inventory module that can be closed into history.
+        try {
+            $lm = $pdo->prepare(
+                "SELECT DATE_FORMAT(txn_date, '%Y-%m') AS ym, commodity, COUNT(*) AS n FROM inventory_transactions
+                 WHERE status = 'posted' AND txn_date < ? GROUP BY ym, commodity ORDER BY ym DESC, commodity LIMIT 60"
+            );
+            $lm->execute([date('Y-m-01')]);
+            foreach ($lm->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $m = &$ledgerMonths[$r['ym']];
+                $m = $m ?? ['ym' => $r['ym'], 'entries' => 0, 'commodities' => [], 'closed' => 0];
+                $m['entries'] += (int) $r['n'];
+                $m['commodities'][] = $r['commodity'];
+                if (isset($histKeys[$r['commodity'] . '|' . $r['ym']])) {
+                    $m['closed']++;
+                }
+                unset($m);
+            }
+            $ledgerMonths = array_slice(array_values($ledgerMonths), 0, 12);
+        } catch (Throwable $ex) {
+            // inventory_transactions does not exist yet: the Inventory module has not been set up
+            $ledgerMonths = [];
+        }
 
         $where  = '';
         $params = [];
@@ -491,14 +531,6 @@ if (!$pdo || $loadError) {
     return;
 }
 ?>
-
-    <div class="alert alert-info py-2 mb-3" role="note">
-        The forecast learns from this data. All amounts are stored in kilograms.
-        <?= e(date('F Y', strtotime($lastClosed))) ?> is the newest month that can be added. Five or more years gives the best results; at least two are needed to detect seasons.
-        Each commodity follows one rule: <strong>ending stock = last ending + incoming + milling out &minus; outgoing &minus; milling in</strong>
-        (palay: farmers in, mill out; rice: mill output in, consumers out).
-    </div>
-
     <?php if ($summary): ?>
     <section class="card mb-3" aria-labelledby="cov-h">
         <div class="card-header"><h2 id="cov-h" class="card-heading">Data on file</h2></div>
@@ -543,9 +575,52 @@ if (!$pdo || $loadError) {
                 </tbody>
             </table>
         </div>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($ledgerMonths): ?>
+    <section class="card mb-3" aria-labelledby="close-h">
+        <div class="card-header"><h2 id="close-h" class="card-heading">Close a month from Inventory entries</h2></div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0">
+                <thead>
+                <tr><th>Month</th><th class="text-end">Entries</th><th>Commodities</th><th>Status</th><th class="text-end">Action</th></tr>
+                </thead>
+                <tbody>
+                <?php foreach ($ledgerMonths as $m):
+                    $all   = $m['closed'] === count($m['commodities']);
+                    $none  = $m['closed'] === 0;
+                    $label = date('F Y', strtotime($m['ym'] . '-01')); ?>
+                    <tr>
+                        <td><?= e($label) ?></td>
+                        <td class="text-end"><?= (int) $m['entries'] ?></td>
+                        <td><?= e(implode(', ', $m['commodities'])) ?></td>
+                        <td>
+                            <?php if ($all): ?><span class="st st-ok">In monthly records</span>
+                            <?php elseif ($none): ?><span class="st st-warn">Not closed</span>
+                            <?php else: ?><span class="st st-warn">Partly closed</span><?php endif; ?>
+                        </td>
+                        <td class="text-end table-actions">
+                            <form method="post" class="d-inline"
+                                  data-confirm-title="<?= $none ? 'Close month' : 'Close month again' ?>"
+                                  data-confirm-message="<?= e($none
+                                      ? 'Close ' . $label . ' from inventory entries? The month\'s totals are written to the monthly records, and encoders can no longer add or void entries for it.'
+                                      : 'Close ' . $label . ' again from inventory entries? This replaces the figures already on file for that month.') ?>"
+                                  data-confirm-button="Close month"<?= $none ? '' : ' data-confirm-danger' ?>>
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="close_month">
+                                <input type="hidden" name="month" value="<?= e($m['ym']) ?>">
+                                <button type="submit" class="btn btn-link btn-sm"><?= $none ? 'Close month' : 'Close again' ?></button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
         <div class="card-footer text-muted small">
-            Missing months are filled by averaging the months around them when forecasting. Months that do not add up usually mean a figure was mistyped, a column was filled for the wrong commodity, or stock was adjusted outside these columns.
-            The forecast starts from the latest recorded ending stock, so check those months first.
+            Closing adds up the month's posted entries per commodity (voided entries are left out) and starts month-end stock from the previous month's recorded stock.
+            After a month is closed, encoders can no longer add or void entries dated in it; correct it here instead.
         </div>
     </section>
     <?php endif; ?>

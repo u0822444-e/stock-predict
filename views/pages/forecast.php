@@ -38,6 +38,8 @@ if (!function_exists('fc_kg')) {
 $horizon       = min(24, max(3, (int) setting($pdo, 'forecast_horizon_months', '12')));
 $historyMonths = min(120, max(24, (int) setting($pdo, 'history_months', '60')));
 $minCover      = min(12, max(1, (int) setting($pdo, 'min_cover_months', '2')));
+$highPct       = min(50, max(5, (int) setting($pdo, 'high_demand_pct', '10')));
+$leadMonths    = min(6, max(0, (int) setting($pdo, 'lead_time_months', '1')));
 
 $loadError   = false;
 $commodities = [];
@@ -154,6 +156,31 @@ if ($fo) {
     }
 }
 
+/* ---------- preparation calendar ---------- */
+
+$prep = $fo ? ForecastService::preparation(
+    $fo['points'],
+    $proj ? $proj['rows'] : null,
+    $seasonal ? $fo['indices'] : null,
+    (float) $highPct,
+    $leadMonths,
+    date('Y-m')
+) : [];
+$prepAttention = array_values(array_filter($prep, function ($p) {
+    return $p['level'] !== 'ok';
+}));
+$flagInfo = [
+    'stockout' => ['st-bad',  'Stock-out'],
+    'low'      => ['st-warn', 'Low stock'],
+    'watch'    => ['st-warn', 'Close call'],
+    'high'     => ['st-info', 'High ' . $outNoun],
+];
+$monthList = function (array $rows): string {
+    return implode(', ', array_map(function ($p) {
+        return fc_month($p['month']);
+    }, $rows));
+};
+
 /* ---------- chart data (metric tons) ---------- */
 
 $chart = null;
@@ -205,6 +232,20 @@ if ($fcReady) {
         'stock'  => $stockChart,
         'cover'  => $minCover,
         'noun'   => $outNoun,
+        'prep'   => $proj ? [
+            'labels' => array_map(function ($p) {
+                return fc_month($p['month']);
+            }, $prep),
+            'cover'  => array_map(function ($p) {
+                return $p['cover'] === null ? 0 : round($p['cover'], 1);
+            }, $prep),
+            'levels' => array_column($prep, 'level'),
+            'notes'  => array_map(function ($p) use ($flagInfo) {
+                return implode(' + ', array_map(function ($f) use ($flagInfo) {
+                    return $flagInfo[$f][1];
+                }, $p['flags']));
+            }, $prep),
+        ] : null,
     ];
 }
 $footerInline = $chart ? 'window.FORECAST = ' . json_encode($chart, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';' : '';
@@ -337,7 +378,7 @@ endif;
                                     <span class="st st-ok">Not within <?= (int) $horizon ?> months</span>
                                 <?php endif; ?>
                                 <?php if ($cautiousBelow && $cautiousBelow !== $proj['first_below']): ?>
-                                    <div class="text-muted">If <?= e($outNoun) ?> runs high: <?= e(fc_month($cautiousBelow)) ?></div>
+                                    <div class="text-muted">If <?= e($outNoun) ?> runs high every month: <?= e(fc_month($cautiousBelow)) ?></div>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -378,6 +419,123 @@ endif;
             </section>
         </div>
     </div>
+
+    <section class="card mb-3" aria-labelledby="prep-h">
+        <div class="card-header"><h2 id="prep-h" class="card-heading">Months to prepare for</h2></div>
+        <div class="card-body pb-2">
+            <?php
+            $stockouts = array_filter($prep, function ($p) { return in_array('stockout', $p['flags'], true); });
+            $buys      = array_filter($prep, function ($p) { return $p['receipt'] > 0; });
+            $highs     = array_filter($prep, function ($p) { return in_array('high', $p['flags'], true); });
+            $closes    = array_filter($prep, function ($p) { return in_array('watch', $p['flags'], true); });
+            ?>
+            <?php if (!$prepAttention): ?>
+                <p class="mb-2"><span class="st st-ok">Nothing to prepare for.</span>
+                    No month in the next <?= (int) $horizon ?> months is expected to run low<?= $seasonal ? ' or to have unusually high ' . e($outNoun) : '' ?>.</p>
+            <?php else: ?>
+                <ul class="mb-2 ps-3">
+                    <?php if ($stockouts): ?>
+                        <li><span class="st st-bad">Stock is projected to run out:</span> <?= e($monthList($stockouts)) ?>.</li>
+                    <?php endif; ?>
+                    <?php if ($buys): ?>
+                        <li><span class="st st-warn">Stock needs to arrive for:</span> <?= e($monthList($buys)) ?>.</li>
+                    <?php endif; ?>
+                    <?php if ($highs): ?>
+                        <li><span class="st st-info">Seasonally high <?= e($outNoun) ?>:</span> <?= e($monthList($highs)) ?>.</li>
+                    <?php endif; ?>
+                    <?php if ($closes): ?>
+                        <li><span class="st st-warn">Close calls:</span> <?= e($monthList($closes)) ?>.</li>
+                    <?php endif; ?>
+                </ul>
+            <?php endif; ?>
+            <?php if (!$seasonal): ?>
+                <p class="text-muted small mb-2">Seasonally high months cannot be flagged until there are 24 months of history.</p>
+            <?php endif; ?>
+
+            <?php if ($proj): ?>
+                <div class="chart-box" style="height: 230px;">
+                    <canvas id="prepChart" role="img"
+                            aria-label="Bar chart of projected months of stock cover for each upcoming month, coloured by how much preparation the month needs"></canvas>
+                </div>
+                <div class="legend-row" aria-hidden="true">
+                    <span><i class="swatch sw-stockout"></i>Stock-out</span>
+                    <span><i class="swatch sw-low"></i>Low stock</span>
+                    <span><i class="swatch sw-watch"></i>Close call</span>
+                    <span><i class="swatch sw-high"></i>High <?= e($outNoun) ?></span>
+                    <span><i class="swatch sw-ok"></i>OK</span>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($prepAttention): ?>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0">
+                <thead>
+                <tr>
+                    <th>Month</th>
+                    <th>Why</th>
+                    <?php if ($proj): ?><th class="text-end">Stock cover</th><?php endif; ?>
+                    <th class="text-end">Expected <?= e($outNoun) ?> (kg)</th>
+                    <?php if ($seasonal): ?><th class="text-end">vs average month</th><?php endif; ?>
+                    <th>What to prepare</th>
+                    <th>Start by</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($prepAttention as $p): ?>
+                    <tr>
+                        <td class="text-nowrap"><?= e(fc_month($p['month'])) ?></td>
+                        <td>
+                            <?php foreach ($p['flags'] as $flag): ?>
+                                <span class="st <?= e($flagInfo[$flag][0]) ?> d-block"><?= e($flagInfo[$flag][1]) ?></span>
+                            <?php endforeach; ?>
+                        </td>
+                        <?php if ($proj): ?>
+                            <td class="text-end"><?= $p['cover'] === null ? '' : e(number_format($p['cover'], 1)) . ' mo' ?></td>
+                        <?php endif; ?>
+                        <td class="text-end"><?= e(number_format(round($p['outflow']))) ?></td>
+                        <?php if ($seasonal): ?>
+                            <td class="text-end"><?= $p['index_pct'] === null ? '' : e(fc_pct($p['index_pct'], 0)) ?></td>
+                        <?php endif; ?>
+                        <td>
+                            <?php if ($p['receipt'] > 0): ?>
+                                <div>Arrange about <strong><?= e(number_format($p['receipt'])) ?> kg</strong>
+                                    (<?= e(number_format($p['receipt'] / ForecastService::BAG_KG)) ?> bags) to arrive by <?= e(fc_month($p['month'])) ?>.</div>
+                            <?php elseif ($p['covered_by']): ?>
+                                <div class="text-muted">Covered by the purchase planned for <?= e(fc_month($p['covered_by'])) ?>.</div>
+                            <?php endif; ?>
+                            <?php if (in_array('watch', $p['flags'], true)): ?>
+                                <div>Enough as expected, but one high month could leave stock about <?= e(number_format($p['buffer'])) ?> kg under the safety level. Consider a buffer of that size.</div>
+                            <?php endif; ?>
+                            <?php if (in_array('high', $p['flags'], true)): ?>
+                                <div>Usually runs <?= e(fc_pct((float) $p['index_pct'], 0)) ?> above an average month. Keep about <?= e(number_format(round($p['outflow']))) ?> kg available.</div>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-nowrap">
+                            <?php if ($p['covered_by'] && $p['receipt'] <= 0 && !in_array('high', $p['flags'], true)): ?>
+                                <span class="text-muted">See above</span>
+                            <?php elseif ($p['overdue']): ?>
+                                <span class="st st-bad">Now</span>
+                                <div class="text-muted small">lead time already started</div>
+                            <?php else: ?>
+                                <?= e(fc_month($p['prepare_by'])) ?>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endif; ?>
+
+        <div class="card-footer text-muted small">
+            A month is <strong>low stock</strong> when projected stock would last under <?= (int) $minCover ?> months,
+            <strong>high <?= e($outNoun) ?></strong> when it usually runs at least <?= (int) $highPct ?>% above an average month, and a
+            <strong>close call</strong> when one month at the top of its range would push stock under the safety level.
+            Start dates assume purchasing needs <?= (int) $leadMonths ?> month<?= $leadMonths === 1 ? '' : 's' ?> of lead time.
+            <?php if (can('settings.business')): ?>These can be changed in <a href="<?= e(page_url('settings')) ?>">Settings</a>.<?php endif; ?>
+        </div>
+    </section>
 
     <?php if ($proj): ?>
     <div class="row g-3 mb-3">
