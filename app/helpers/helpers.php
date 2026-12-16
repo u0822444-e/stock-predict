@@ -84,8 +84,8 @@ function current_role(): string
  * What each role may do. Pages ask can('users.manage'), never "is this an admin?",
  * so changing who may do what is a one-line edit here.
  *
- * Modules that are not built yet (queue.release, reservations.manage)
- * are listed so the roles are ready for them.
+ * The Window Staff module (queue.release) is not built yet; its
+ * permission is listed so the role is ready for it.
  */
 function role_permissions(string $role): array
 {
@@ -99,7 +99,7 @@ function role_permissions(string $role): array
                 'health.view', 'backup.run',
             ],
             MANAGEMENT_ROLE => [
-                'dashboard.view', 'forecast.view', 'history.manage', 'inventory.view', 'inventory.void',
+                'dashboard.view', 'forecast.view', 'history.manage', 'inventory.view', 'inventory.void', 'reservations.view',
                 'users.manage', 'logs.view', 'settings.business',
             ],
             ENCODER_ROLE     => ['inventory.entry'],   // enters weighings; voids only their own entries from today
@@ -134,6 +134,9 @@ function landing_page(): string
     }
     if (can('inventory.entry')) {
         return 'inventory';
+    }
+    if (can('reservations.manage')) {
+        return 'reservations';
     }
     return can('dashboard.view') ? 'dashboard' : 'home';
 }

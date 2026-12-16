@@ -21,3 +21,4 @@ Stack trace:
 #0 C:\xampp\htdocs\stock-predict\index.php(66): require()
 #1 {main}
   thrown in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11
+[16-Dec-2026 14:11:51 Asia/Manila] [reservations] SQLSTATE[42S22]: Column not found: 1054 Unknown column 'coupon_key' in 'SELECT'

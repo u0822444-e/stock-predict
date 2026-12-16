@@ -2,11 +2,13 @@
 /**
  * views/pages/reservations.php – walk-in reservations and queue numbers
  *
- * Front desk staff (reservations.manage) register consumers, choose the type
- * (regular, sack, priority) and print a queue slip. Management
- * (reservations.view) sees the same list read-only, with personal details
- * masked. Rules live in app/services/ReservationService.php.
- * Tables: schema-reservations.sql.
+ * Front desk staff (reservations.manage) enter the control number of the NFA
+ * coupon, choose the type (regular, sack, priority) and print a queue slip.
+ * Management (reservations.view) sees the same list read-only.
+ *
+ * No personal data is collected: the coupon control number identifies the
+ * reservation and the consumer is called by queue number.
+ * Rules live in app/services/ReservationService.php. Tables: schema-reservations.sql.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 require_once __DIR__ . '/../../app/services/InventoryService.php';
@@ -50,9 +52,9 @@ if ($pdo && isset($_GET['ticket'])) {
     exit;
 }
 
-$errors       = [];
-$needsConfirm = false;
-$old = ['category' => 'regular', 'name' => '', 'contact' => '', 'id_type' => '', 'id_no' => '', 'quantity' => '', 'date' => $today, 'notes' => ''];
+$errors = [];
+$old = ['category' => 'regular', 'coupon' => '', 'quantity' => '', 'date' => $today];
+$oldChecked = false;
 
 /* ---------- actions ---------- */
 
@@ -72,21 +74,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach (array_keys($old) as $k) {
                 $old[$k] = trim((string) ($_POST[$k] ?? ''));
             }
-            $result = ReservationService::create($pdo, $old + ['confirm_dup' => !empty($_POST['confirm_dup'])], $me, $limits);
+            $oldChecked = !empty($_POST['eligibility_checked']);
+            $result = ReservationService::create($pdo, $old + ['eligibility_checked' => $oldChecked], $me, $limits);
 
             if ($result['ok']) {
                 $c = $cats[$old['category']];
                 audit_log($pdo, 'create', 'Reserved ' . $result['queue_no'] . ' (' . strtolower($c['label']) . ') for ' . $old['date'], 'Reservations');
                 redirect('reservations', ['ticket' => $result['id'], 'print' => 1]);
             }
-            $errors       = $result['errors'];
-            $needsConfirm = $result['needs_confirm'];
+            $errors = $result['errors'];
 
         } elseif ($action === 'cancel' && $canManage) {
             $result = ReservationService::cancel($pdo, (int) ($_POST['id'] ?? 0), (string) ($_POST['reason'] ?? ''), $me);
             if ($result['ok']) {
                 audit_log($pdo, 'update', 'Cancelled ' . $result['queue_no'] . ': ' . mb_substr(trim((string) $_POST['reason']), 0, 120), 'Reservations');
-                flash_set('success', $result['queue_no'] . ' was cancelled. Its rice is available again.');
+                flash_set('success', $result['queue_no'] . ' was cancelled. Its rice and its coupon are available again.');
             } else {
                 flash_set('danger', $result['error']);
             }
@@ -94,7 +96,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (Throwable $ex) {
         error_log('[reservations] ' . $ex->getMessage());
-        $hint = stripos($ex->getMessage(), "doesn't exist") !== false ? ' Run schema-reservations.sql in phpMyAdmin first.' : '';
+        $hint = stripos($ex->getMessage(), "doesn't exist") !== false ? ' Run schema-reservations.sql in phpMyAdmin first.'
+              : (stripos($ex->getMessage(), 'coupon_') !== false ? ' Run schema-reservations-update.sql in phpMyAdmin first.' : '');
         flash_set('danger', 'The reservation could not be saved. Nothing was changed.' . $hint);
         redirect('reservations');
     }
@@ -120,6 +123,9 @@ $loadError = false;
 
 if ($pdo) {
     try {
+        // Fails early, with a clear message, if the table is missing or is the older version with personal columns.
+        $pdo->query('SELECT coupon_no, coupon_key FROM reservations LIMIT 1');
+
         $av = ReservationService::availability($pdo);
 
         $st = $pdo->prepare(
@@ -136,8 +142,9 @@ if ($pdo) {
         if ($fCat !== '')    { $where[] = 'category = :c'; $params[':c'] = $fCat; }
         if ($fStatus !== '') { $where[] = 'status = :s';   $params[':s'] = $fStatus; }
         if ($fQ !== '') {
-            $where[] = '(consumer_name LIKE :q1 OR queue_no LIKE :q2 OR contact LIKE :q3)';
-            $params[':q1'] = $params[':q2'] = $params[':q3'] = like_pattern($fQ);
+            $where[] = '(queue_no LIKE :q1 OR coupon_key LIKE :q2)';
+            $params[':q1'] = like_pattern(strtoupper(preg_replace('/\s+/', '', $fQ)));
+            $params[':q2'] = like_pattern(preg_replace('/[^A-Z0-9]/', '', strtoupper($fQ)));
         }
         $whereSql = ' WHERE ' . implode(' AND ', $where);
 
@@ -169,7 +176,6 @@ $footerInline = 'window.RES = ' . json_encode([
     'limitKg'    => $limits['kg'],
     'limitSacks' => $limits['sacks'],
     'sackKg'     => ReservationService::SACK_KG,
-    'units'      => array_map(function ($c) { return $c['unit']; }, $cats),
 ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';';
 
 $statusLabel = function (array $r) use ($today): array {
@@ -189,8 +195,9 @@ render_page_head('Reservations', $canManage ? '' : '<span class="text-muted">Vie
 render_flash();
 
 if (!$pdo || $loadError) {
-    echo '<div class="alert alert-danger py-2" role="alert">Reservations could not be loaded. Check that MySQL is running and that '
-        . 'schema-reservations.sql has been run in the stock_db database.</div>';
+    echo '<div class="alert alert-danger py-2" role="alert">Reservations could not be loaded. Check that MySQL is running, that '
+        . 'schema-reservations.sql has been run in the stock_db database. If the table was created by an earlier version that stored names and ID numbers, '
+        . 'run schema-reservations-update.sql instead: it removes those columns.</div>';
     require __DIR__ . '/../components/footer.php';
     return;
 }
@@ -214,6 +221,12 @@ if (!$pdo || $loadError) {
                     <?php endif; ?>
 
                     <div class="mb-3">
+                        <label class="form-label" for="coupon">Coupon control number</label>
+                        <input type="text" id="coupon" name="coupon" class="form-control coupon-input" maxlength="40"
+                               value="<?= e($old['coupon']) ?>" placeholder="As printed on the coupon" autocapitalize="characters" spellcheck="false" required>
+                    </div>
+
+                    <div class="mb-3">
                         <span class="form-label d-block" id="cat-label">Type of reservation</span>
                         <div class="type-picker three" role="radiogroup" aria-labelledby="cat-label">
                             <?php foreach ($cats as $key => $c): ?>
@@ -226,9 +239,11 @@ if (!$pdo || $loadError) {
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label" for="name">Consumer's full name</label>
-                        <input type="text" id="name" name="name" class="form-control" maxlength="80" value="<?= e($old['name']) ?>" required>
+                    <div class="form-check mb-3" id="priority-box" hidden>
+                        <input class="form-check-input" type="checkbox" name="eligibility_checked" value="1" id="eligibility"<?= $oldChecked ? ' checked' : '' ?>>
+                        <label class="form-check-label" for="eligibility">
+                            I checked the consumer's proof of priority eligibility. Nothing about the person is recorded.
+                        </label>
                     </div>
 
                     <div class="row g-2 mb-3">
@@ -239,48 +254,13 @@ if (!$pdo || $loadError) {
                             <div class="form-text" id="qty-hint"></div>
                         </div>
                         <div class="col-6">
-                            <label class="form-label" for="contact">Mobile number (optional)</label>
-                            <input type="text" inputmode="tel" id="contact" name="contact" class="form-control" maxlength="20"
-                                   value="<?= e($old['contact']) ?>" placeholder="09171234567">
-                        </div>
-                    </div>
-
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label" for="id_type">ID to present <span class="text-muted" id="id-req"></span></label>
-                            <select id="id_type" name="id_type" class="form-select">
-                                <option value="">None</option>
-                                <?php foreach (ReservationService::ID_TYPES as $t): ?>
-                                    <option value="<?= e($t) ?>"<?= $old['id_type'] === $t ? ' selected' : '' ?>><?= e($t) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label" for="id_no">ID number</label>
-                            <input type="text" id="id_no" name="id_no" class="form-control" maxlength="40" value="<?= e($old['id_no']) ?>">
-                        </div>
-                    </div>
-
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
                             <label class="form-label" for="date">For date</label>
                             <input type="date" id="date" name="date" class="form-control" min="<?= e($today) ?>" max="<?= e($maxDate) ?>" value="<?= e($old['date']) ?>" required>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label" for="notes">Notes (optional)</label>
-                            <input type="text" id="notes" name="notes" class="form-control" maxlength="255" value="<?= e($old['notes']) ?>">
-                        </div>
                     </div>
 
-                    <?php if ($needsConfirm): ?>
-                        <div class="form-check mb-3">
-                            <input class="form-check-input" type="checkbox" name="confirm_dup" value="1" id="confirm-dup">
-                            <label class="form-check-label" for="confirm-dup">This is a different person with the same name.</label>
-                        </div>
-                    <?php endif; ?>
-
                     <button type="submit" class="btn btn-primary btn-lg w-100" id="res-submit">Reserve and print queue slip</button>
-                </form>
+                    </form>
             </section>
         </div>
         <?php endif; ?>
@@ -317,8 +297,8 @@ if (!$pdo || $loadError) {
                     </tr>
                     <tr>
                         <th scope="row">Limits</th>
-                        <td><?= (int) $limits['kg'] ?> kg per regular or priority customer, <?= (int) $limits['sacks'] ?> sack<?= $limits['sacks'] == 1 ? '' : 's' ?> per sack reservation;
-                            up to <?= (int) $limits['advance'] ?> day<?= $limits['advance'] == 1 ? '' : 's' ?> ahead</td>
+                        <td><?= (int) $limits['kg'] ?> kg per regular or priority coupon, <?= (int) $limits['sacks'] ?> sack<?= $limits['sacks'] == 1 ? '' : 's' ?> per sack coupon;
+                            up to <?= (int) $limits['advance'] ?> day<?= $limits['advance'] == 1 ? '' : 's' ?> ahead; one reservation per coupon</td>
                     </tr>
                     </tbody>
                 </table>
@@ -376,7 +356,7 @@ if (!$pdo || $loadError) {
                 </select>
             </div>
             <div class="col-6 col-md-3">
-                <label class="form-label" for="f-q">Search name, number or mobile</label>
+                <label class="form-label" for="f-q">Search queue or coupon number</label>
                 <input type="search" id="f-q" name="q" class="form-control form-control-sm" value="<?= e($fQ) ?>">
             </div>
             <div class="col-12 col-md-auto d-flex gap-2">
@@ -399,10 +379,8 @@ if (!$pdo || $loadError) {
                 <tr>
                     <th>Queue no.</th>
                     <th>Type</th>
-                    <th>Name</th>
+                    <th>Coupon no.</th>
                     <th class="text-end">Quantity</th>
-                    <th>Mobile</th>
-                    <th>ID</th>
                     <th>Status</th>
                     <th>Entered by</th>
                     <th class="text-end">Actions</th>
@@ -410,7 +388,7 @@ if (!$pdo || $loadError) {
                 </thead>
                 <tbody>
                 <?php if (!$rows): ?>
-                    <tr><td colspan="9" class="text-center text-muted py-4">No reservations for this date.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted py-4">No reservations for this date.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $r):
                     [$stClass, $stText] = $statusLabel($r);
@@ -418,18 +396,12 @@ if (!$pdo || $loadError) {
                     <tr<?= $cancelled ? ' class="row-void"' : '' ?>>
                         <td class="text-nowrap fw-semibold"><?= e($r['queue_no']) ?></td>
                         <td><?= e($cats[$r['category']]['label']) ?></td>
-                        <td><?= e($r['consumer_name']) ?></td>
+                        <td class="text-nowrap coupon-cell"><?= $r['coupon_no'] !== '' ? e($r['coupon_no']) : '<span class="text-muted">None (earlier entry)</span>' ?></td>
                         <td class="text-end text-nowrap">
                             <?php if ($r['sacks'] !== null): ?>
                                 <?= (int) $r['sacks'] ?> sack<?= (int) $r['sacks'] === 1 ? '' : 's' ?> <span class="text-muted small">(<?= e(number_format((float) $r['quantity_kg'], 0)) ?> kg)</span>
                             <?php else: ?>
                                 <?= e(rtrim(rtrim(number_format((float) $r['quantity_kg'], 2), '0'), '.')) ?> kg
-                            <?php endif; ?>
-                        </td>
-                        <td class="text-nowrap"><?= $canManage ? e($r['contact'] ?? '') : e(ReservationService::mask($r['contact'])) ?></td>
-                        <td class="text-nowrap small">
-                            <?php if ($r['id_type']): ?>
-                                <?= e($r['id_type']) ?><br><span class="text-muted"><?= $canManage ? e($r['id_no']) : e(ReservationService::mask($r['id_no'])) ?></span>
                             <?php endif; ?>
                         </td>
                         <td>
@@ -458,9 +430,6 @@ if (!$pdo || $loadError) {
                 <?php render_pagination($pg, 'reservations', $keep); ?>
             </div>
         <?php endif; ?>
-        <?php if (!$canManage): ?>
-            <div class="card-footer text-muted small">Mobile numbers and ID numbers are masked in this view.</div>
-        <?php endif; ?>
     </section>
 
     <?php if ($canManage): ?>
@@ -477,9 +446,10 @@ if (!$pdo || $loadError) {
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p>Cancel <strong id="cancel-queue"></strong>? Its place in line is released and the rice it held becomes available again.</p>
+                    <p>Cancel <strong id="cancel-queue"></strong>? Its place in line is released, the rice it held becomes available again, and its coupon can be reserved again.</p>
                     <label class="form-label" for="cancel-reason">Reason</label>
-                    <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="255" required placeholder="For example: consumer will not come">
+                    <input type="text" id="cancel-reason" name="reason" class="form-control" maxlength="255" required placeholder="For example: coupon holder will not come">
+                    <div class="form-text">Do not type any personal details here.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>

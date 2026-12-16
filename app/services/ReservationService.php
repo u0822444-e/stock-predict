@@ -3,6 +3,11 @@
  * app/services/ReservationService.php
  * Rules for reservations and queue numbers.
  *
+ * No personal data is collected. A reservation belongs to a coupon control
+ * number (the number NFA prints on its coupons) and the consumer is called by
+ * queue number. A coupon can hold only one queued, serving or released
+ * reservation, which is what stops the same coupon being used twice.
+ *
  * Rice available to reserve = stock on hand (InventoryService) minus rice
  * already promised to queued reservations dated today or later. When no
  * opening stock is on file the stock check is skipped, not guessed.
@@ -20,8 +25,6 @@ class ReservationService
         'sack'     => ['label' => 'Sack',     'prefix' => 'S', 'unit' => 'sacks', 'hint' => 'Whole 50 kg sacks'],
         'priority' => ['label' => 'Priority', 'prefix' => 'P', 'unit' => 'kg',    'hint' => 'Senior citizen, PWD, solo parent or pregnant'],
     ];
-
-    const ID_TYPES = ['Senior Citizen ID', 'PWD ID', 'Solo Parent ID', 'Pregnancy certificate', 'Other government ID'];
 
     /**
      * Rice that can still be promised.
@@ -49,26 +52,16 @@ class ReservationService
         return ['stock' => $stock, 'committed' => $committed, 'available' => $stock === null ? null : $stock - $committed];
     }
 
-    /** Mask all but the last 4 characters, for views that should not show full personal data. */
-    public static function mask(?string $value): string
-    {
-        $value = (string) $value;
-        if ($value === '') {
-            return '';
-        }
-        return str_repeat('*', max(0, mb_strlen($value) - 4)) . mb_substr($value, -4);
-    }
-
     /**
      * Validate and book one reservation.
-     * @param array $in   category, name, contact, id_type, id_no, quantity, date, notes, confirm_dup
-     * @param array $lim  kg (limit per regular/priority customer), sacks (limit per sack customer),
+     * @param array $in   category, coupon, quantity, date, eligibility_checked (priority only)
+     * @param array $lim  kg (limit per regular/priority coupon), sacks (limit per sack coupon),
      *                    advance (days ahead allowed), open and close ('H:i')
-     * @return array{ok:bool,errors:string[],needs_confirm:bool,id:int,queue_no:string}
+     * @return array{ok:bool,errors:string[],id:int,queue_no:string}
      */
     public static function create(PDO $pdo, array $in, string $by, array $lim): array
     {
-        $out = ['ok' => false, 'errors' => [], 'needs_confirm' => false, 'id' => 0, 'queue_no' => ''];
+        $out = ['ok' => false, 'errors' => [], 'id' => 0, 'queue_no' => ''];
         $err = [];
 
         $catKey = (string) ($in['category'] ?? '');
@@ -77,32 +70,17 @@ class ReservationService
             $err[] = 'Choose the type of reservation.';
         }
 
-        $name = trim((string) ($in['name'] ?? ''));
-        if (mb_strlen($name) < 2 || mb_strlen($name) > 80) {
-            $err[] = 'Enter the consumer\'s full name (2 to 80 characters).';
+        // Spaces are dropped. For the one-coupon rule dashes and slashes are ignored too, so
+        // "nfa 100234", "NFA-100234" and "NFA100234" are all the same coupon.
+        $coupon    = strtoupper(preg_replace('/\s+/', '', (string) ($in['coupon'] ?? '')));
+        $couponKey = preg_replace('/[^A-Z0-9]/', '', $coupon);
+        if (!preg_match('/^[A-Z0-9][A-Z0-9\-\/]{3,29}$/', $coupon) || strlen($couponKey) < 4) {
+            $err[] = 'Enter the coupon control number exactly as printed (4 to 30 letters, digits or dashes).';
+            $coupon = $couponKey = '';
         }
 
-        $contact = preg_replace('/[\s\-().]/', '', trim((string) ($in['contact'] ?? '')));
-        if ($contact !== '' && !preg_match('/^\+?\d{7,13}$/', $contact)) {
-            $err[] = 'The contact number looks wrong. Use digits only, for example 09171234567, or leave it empty.';
-            $contact = '';
-        }
-
-        $idType = trim((string) ($in['id_type'] ?? ''));
-        $idNo   = strtoupper(preg_replace('/\s+/', '', trim((string) ($in['id_no'] ?? ''))));
-        if ($idType !== '' && !in_array($idType, self::ID_TYPES, true)) {
-            $err[] = 'Choose the ID from the list.';
-            $idType = '';
-        }
-        if ($idNo !== '' && !preg_match('/^[A-Z0-9\-\/]{4,40}$/', $idNo)) {
-            $err[] = 'The ID number should be 4 to 40 letters or digits.';
-            $idNo = '';
-        }
-        if ($idNo !== '' && $idType === '') {
-            $err[] = 'Choose which ID the number belongs to.';
-        }
-        if ($catKey === 'priority' && ($idType === '' || $idNo === '')) {
-            $err[] = 'Priority reservations need the ID type and number, so the window can verify them.';
+        if ($catKey === 'priority' && empty($in['eligibility_checked'])) {
+            $err[] = 'Tick the box to confirm you checked the consumer\'s proof of priority eligibility.';
         }
 
         $date = trim((string) ($in['date'] ?? ''));
@@ -144,11 +122,6 @@ class ReservationService
             }
         }
 
-        $notes = trim((string) ($in['notes'] ?? ''));
-        if (mb_strlen($notes) > 255) {
-            $err[] = 'The notes are longer than 255 characters.';
-        }
-
         if ($err) {
             $out['errors'] = $err;
             return $out;
@@ -161,49 +134,25 @@ class ReservationService
         }
 
         try {
+            // One coupon, one reservation: refuse a coupon that is already waiting or has been used.
+            $st = $pdo->prepare(
+                "SELECT queue_no, queue_date, status FROM reservations
+                 WHERE coupon_key = ? AND status IN ('queued','serving','released') LIMIT 1"
+            );
+            $st->execute([$couponKey]);
+            if ($dup = $st->fetch(PDO::FETCH_ASSOC)) {
+                $when = date('F j', strtotime($dup['queue_date']));
+                $out['errors'][] = $dup['status'] === 'released'
+                    ? 'Coupon ' . $coupon . ' has already been used (' . $dup['queue_no'] . ' on ' . $when . ').'
+                    : 'Coupon ' . $coupon . ' already has queue number ' . $dup['queue_no'] . ' for ' . $when . '. Cancel that reservation first if it was a mistake.';
+                return $out;
+            }
+
             $av = self::availability($pdo);
             if ($av['available'] !== null && $kg > $av['available']) {
                 $out['errors'][] = 'Only ' . number_format(max(0, $av['available']), 0) . ' kg of rice can still be reserved ('
                     . number_format($av['stock'], 0) . ' kg on hand, ' . number_format($av['committed'], 0) . ' kg already reserved).';
                 return $out;
-            }
-
-            // The same person (phone or ID) cannot hold a second reservation for the day.
-            $conds = [];
-            $params = [$date];
-            if ($contact !== '') {
-                $conds[] = 'contact = ?';
-                $params[] = $contact;
-            }
-            if ($idNo !== '') {
-                $conds[] = 'id_no = ?';
-                $params[] = $idNo;
-            }
-            if ($conds) {
-                $st = $pdo->prepare(
-                    "SELECT queue_no FROM reservations WHERE queue_date = ? AND status IN ('queued','serving','released')
-                     AND (" . implode(' OR ', $conds) . ') LIMIT 1'
-                );
-                $st->execute($params);
-                if ($dup = $st->fetchColumn()) {
-                    $out['errors'][] = 'This phone number or ID already has queue number ' . $dup . ' for ' . date('F j', strtotime($date)) . '. One reservation per person per day.';
-                    return $out;
-                }
-            }
-
-            // Same name alone is only a warning: two people can share a name.
-            if (empty($in['confirm_dup'])) {
-                $st = $pdo->prepare(
-                    "SELECT queue_no FROM reservations WHERE queue_date = ? AND LOWER(consumer_name) = LOWER(?)
-                     AND status IN ('queued','serving','released') LIMIT 1"
-                );
-                $st->execute([$date, $name]);
-                if ($dup = $st->fetchColumn()) {
-                    $out['needs_confirm'] = true;
-                    $out['errors'][] = 'Someone named ' . $name . ' already has queue number ' . $dup . ' for ' . date('F j', strtotime($date))
-                        . '. If this is a different person, tick the box to continue.';
-                    return $out;
-                }
             }
 
             $pdo->beginTransaction();
@@ -222,18 +171,10 @@ class ReservationService
 
                 $pdo->prepare(
                     "INSERT INTO reservations
-                        (queue_date, queue_no, seq, category, consumer_name, contact, id_type, id_no, commodity,
-                         quantity_kg, sacks, channel, notes, status, created_by, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'walk_in', ?, 'queued', ?, NOW())"
-                )->execute([
-                    $date, $queueNo, $seq, $catKey, $name,
-                    $contact !== '' ? $contact : null,
-                    $idType !== '' ? $idType : null,
-                    $idNo !== '' ? $idNo : null,
-                    self::COMMODITY, $kg, $sacks,
-                    $notes !== '' ? $notes : null,
-                    substr($by, 0, 30),
-                ]);
+                        (queue_date, queue_no, seq, category, coupon_no, coupon_key, commodity,
+                         quantity_kg, sacks, channel, status, created_by, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'walk_in', 'queued', ?, NOW())"
+                )->execute([$date, $queueNo, $seq, $catKey, $coupon, $couponKey, self::COMMODITY, $kg, $sacks, substr($by, 0, 30)]);
                 $id = (int) $pdo->lastInsertId();
                 $pdo->commit();
             } catch (Throwable $ex) {
@@ -246,7 +187,7 @@ class ReservationService
             $pdo->query("SELECT RELEASE_LOCK('nfa_reserve')");
         }
 
-        return ['ok' => true, 'errors' => [], 'needs_confirm' => false, 'id' => $id, 'queue_no' => $queueNo];
+        return ['ok' => true, 'errors' => [], 'id' => $id, 'queue_no' => $queueNo];
     }
 
     /**

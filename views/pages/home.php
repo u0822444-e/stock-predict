@@ -1,7 +1,7 @@
 <?php
 /**
  * views/pages/home.php – landing page for roles that have no administrator pages.
- * Window Staff and Reservation Staff land here until their modules exist.
+ * Window Staff lands here until the Queueing and Release module exists.
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 
@@ -10,7 +10,6 @@ $currentPage = 'home';
 
 $modules = [
     WINDOW_ROLE      => 'Queueing and Release',
-    RESERVATION_ROLE => 'Reservation',
 ];
 $module = $modules[current_role()] ?? null;
 $name   = $_SESSION['full_name'] ?? current_user();

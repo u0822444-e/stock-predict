@@ -1,14 +1,15 @@
-// Reservations page: the form adapts to the type (kg or sacks, ID required for priority), and the cancel dialog.
+// Reservations page: the form adapts to the type (kg or sacks, priority confirmation), and the cancel dialog.
 document.addEventListener("DOMContentLoaded", function () {
-  var res = window.RES || { limitKg: 50, limitSacks: 5, sackKg: 50, units: {} };
+  var res = window.RES || { limitKg: 50, limitSacks: 5, sackKg: 50 };
 
   var form = document.getElementById("res-form");
   if (form) {
+    var coupon = document.getElementById("coupon");
     var qty = document.getElementById("quantity");
     var qtyLabel = document.getElementById("qty-label");
     var qtyHint = document.getElementById("qty-hint");
-    var idReq = document.getElementById("id-req");
-    var name = document.getElementById("name");
+    var priorityBox = document.getElementById("priority-box");
+    var eligibility = document.getElementById("eligibility");
     var submit = document.getElementById("res-submit");
 
     function category() {
@@ -28,9 +29,12 @@ document.addEventListener("DOMContentLoaded", function () {
       } else {
         qtyLabel.textContent = "Quantity (kg)";
         qty.setAttribute("inputmode", "decimal");
-        qtyHint.textContent = "Up to " + res.limitKg + " kg per customer";
+        qtyHint.textContent = "Up to " + res.limitKg + " kg per coupon";
       }
-      idReq.textContent = cat === "priority" ? "(required)" : "(optional)";
+      priorityBox.hidden = cat !== "priority";
+      if (cat !== "priority") {
+        eligibility.checked = false;
+      }
     }
 
     form.querySelectorAll('input[name="category"]').forEach(function (radio) {
@@ -41,6 +45,17 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     });
     qty.addEventListener("input", refresh);
+
+    // Coupon numbers are capital letters and digits; spaces are ignored, so tidy them as they are typed.
+    coupon.addEventListener("input", function () {
+      var start = coupon.selectionStart;
+      var cleaned = coupon.value.toUpperCase().replace(/\s+/g, "");
+      if (cleaned !== coupon.value) {
+        coupon.value = cleaned;
+        coupon.setSelectionRange(start, start);
+      }
+    });
+
     refresh();
 
     // One click, one reservation.
@@ -49,9 +64,9 @@ document.addEventListener("DOMContentLoaded", function () {
       submit.textContent = "Saving...";
     });
 
-    // Ready for the next person.
+    // Ready for the next coupon.
     var failed = form.querySelector(".alert-danger");
-    (failed ? (document.getElementById("confirm-dup") || qty) : name).focus();
+    (failed && coupon.value ? qty : coupon).focus();
   }
 
   // ---- Cancel dialog ----

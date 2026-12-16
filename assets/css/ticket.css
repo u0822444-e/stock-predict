@@ -98,6 +98,8 @@ body.ticket-page {
     font-weight: 500;
 }
 
+.slip-coupon { font-family: ui-monospace, Consolas, monospace; font-weight: 700; letter-spacing: .04em; }
+
 .slip-note { margin: .5rem 0; font-size: .95rem; }
 .slip-small { margin: .25rem 0 .75rem; color: var(--muted); font-size: .8rem; }
 .slip-foot {

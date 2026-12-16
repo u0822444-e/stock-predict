@@ -15,6 +15,7 @@ $page = strtolower(preg_replace('/[^a-z]/i', '', (string) ($_GET['page'] ?? ''))
 $routes = [
     'dashboard' => ['dashboard.view'],
     'inventory' => ['inventory.entry', 'inventory.view'],
+    'reservations' => ['reservations.manage', 'reservations.view'],
     'forecast'  => ['forecast.view'],
     'history'   => ['history.manage'],
     'users'     => ['users.manage'],

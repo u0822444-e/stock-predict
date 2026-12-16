@@ -228,6 +228,17 @@ a:focus-visible,
     color: #fff;
 }
 .btn-check:focus-visible + .btn { outline: 2px solid #8fa5d6; outline-offset: 2px; }
+/* Reservation entry */
+.type-picker.three { grid-template-columns: repeat(3, 1fr); }
+.type-picker .cat-hint { font-size: .7rem; opacity: .85; margin-top: .15rem; line-height: 1.15; }
+.coupon-input {
+    font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 1.35rem;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+}
+.coupon-cell { font-family: ui-monospace, Consolas, "Courier New", monospace; }
+.input-lg-num { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .input-xl {
     font-size: 1.6rem;
     padding: .45rem .75rem;

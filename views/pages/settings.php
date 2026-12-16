@@ -28,6 +28,10 @@ $groups = [
         'high_demand_pct'         => ['label' => 'High-demand threshold',          'type' => 'int', 'min' => 5,  'max' => 50,  'default' => '10', 'unit' => '%',      'help' => 'A month is marked high demand when it usually runs at least this far above an average month.'],
         'lead_time_months'        => ['label' => 'Purchasing lead time',           'type' => 'int', 'min' => 0,  'max' => 6,   'default' => '1',  'unit' => 'months', 'help' => 'How many months before stock is needed that purchasing should start.'],
     ],
+    'Reservations' => [
+        'reservation_advance_days' => ['label' => 'Reserve ahead', 'type' => 'int', 'min' => 0, 'max' => 14, 'default' => '2', 'unit' => 'days', 'help' => 'How many days in advance a reservation can be made. 0 means same day only.'],
+        'sack_limit'               => ['label' => 'Sack limit',    'type' => 'int', 'min' => 1, 'max' => 50, 'default' => '5', 'unit' => 'sacks', 'help' => 'Most sacks (50 kg each) one sack reservation can hold. Regular and priority reservations use the purchase limit above.'],
+    ],
     'Inventory entry' => [
         'large_entry_kg' => ['label' => 'Large-entry warning', 'type' => 'int', 'min' => 1000, 'max' => 5000000, 'default' => '100000', 'unit' => 'kg', 'help' => 'Encoders must tick a box to confirm any single weighing above this, which catches typing errors.'],
     ],
@@ -47,6 +51,7 @@ $groups = [
 $groupAccess = [
     'Service windows'  => 'settings.business',
     'Stock prediction' => 'settings.business',
+    'Reservations'     => 'settings.business',
     'Inventory entry'  => 'settings.business',
     'Security'         => 'settings.security',
     'Backup'           => 'settings.security',
