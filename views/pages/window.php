@@ -93,6 +93,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash_set('danger', $r['error']);
             }
 
+        } elseif ($action === 'recall') {
+            $r = QueueService::recall($pdo, (int) ($_POST['id'] ?? 0), $myWindow);
+            if ($r['ok']) {
+                audit_log($pdo, 'update', 'Called ' . $r['queue_no'] . ' again at Window ' . $myWindow, 'Queueing');
+                flash_set('info', 'Calling ' . $r['queue_no'] . ' again on the display.');
+            } else {
+                flash_set('danger', $r['error']);
+            }
+
         } elseif ($action === 'skip') {
             $r = QueueService::skip($pdo, (int) ($_POST['id'] ?? 0), $myWindow);
             if ($r['ok']) {
@@ -123,6 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $serving = null;
 $waiting = $overview = [];
 $released = ['rows' => [], 'totals' => []];
+$allTotals = [];
 $stockKg = null;
 $counts = [];
 $loadError = false;
@@ -135,6 +145,7 @@ if ($pdo) {
         $waiting  = QueueService::waiting($pdo, $canWork ? $lines : array_keys($cats), 25);
         $overview = QueueService::overview($pdo, $windowCount);
         $released = QueueService::releasedToday($pdo, $canWork ? ($myWindow ?: null) : null, 15);
+        $allTotals = QueueService::releasedToday($pdo, null, 0)['totals'];
 
         $st = $pdo->prepare("SELECT category, COUNT(*) FROM reservations WHERE queue_date = ? AND status = 'queued' GROUP BY category");
         $st->execute([date('Y-m-d')]);
@@ -256,7 +267,14 @@ if (!$pdo || $loadError) {
                                 <button type="submit" class="btn btn-primary btn-lg w-100" id="release-btn">Release rice and deduct from stock</button>
                             </form>
 
-                            <div class="d-flex gap-2 mt-3">
+                            <form method="post" class="mt-3">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="action" value="recall">
+                                <input type="hidden" name="id" value="<?= (int) $serving['id'] ?>">
+                                <button type="submit" class="btn btn-outline-primary w-100">Call again (announce on the display)</button>
+                            </form>
+
+                            <div class="d-flex gap-2 mt-2">
                                 <form method="post" class="flex-fill" data-confirm-title="Skip this number"
                                       data-confirm-message="<?= e($serving['queue_no'] . ' goes back in line, behind numbers that have not been called yet.') ?>" data-confirm-button="Skip">
                                     <?= csrf_field() ?>
@@ -303,12 +321,12 @@ if (!$pdo || $loadError) {
             </div>
 
             <div class="col-lg-5">
-                <?php require __DIR__ . '/window-side.php'; ?>
+                <?php require __DIR__ . '/../components/window-side.php'; ?>
             </div>
         </div>
     <?php elseif (!$canWork): ?>
         <div class="row g-3 mb-3">
-            <div class="col-12"><?php require __DIR__ . '/window-side.php'; ?></div>
+            <div class="col-12"><?php require __DIR__ . '/../components/window-side.php'; ?></div>
         </div>
     <?php endif; ?>
 

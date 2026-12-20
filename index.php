@@ -16,6 +16,7 @@ $routes = [
     'dashboard' => ['dashboard.view'],
     'inventory' => ['inventory.entry', 'inventory.view'],
     'reservations' => ['reservations.manage', 'reservations.view'],
+    'window'    => ['queue.release', 'queue.view'],
     'forecast'  => ['forecast.view'],
     'history'   => ['history.manage'],
     'users'     => ['users.manage'],
@@ -25,6 +26,12 @@ $routes = [
     'password'  => [],
     'home'      => [],
 ];
+
+/* The waiting-area display has no login: it is opened with a secret key in its address. */
+if ($page === 'display') {
+    require __DIR__ . '/views/pages/display.php';
+    exit;
+}
 
 if ($page === 'logout') {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_valid()) {

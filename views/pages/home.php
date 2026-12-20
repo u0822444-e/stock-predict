@@ -1,18 +1,14 @@
 <?php
 /**
- * views/pages/home.php – landing page for roles that have no administrator pages.
- * Window Staff lands here until the Queueing and Release module exists.
+ * views/pages/home.php – landing page for a signed-in user whose role has no pages
+ * (for example an account with a role name the system does not recognise).
  */
 require_once __DIR__ . '/../../app/helpers/helpers.php';
 
 $pageTitle   = 'Home';
 $currentPage = 'home';
 
-$modules = [
-    WINDOW_ROLE      => 'Queueing and Release',
-];
-$module = $modules[current_role()] ?? null;
-$name   = $_SESSION['full_name'] ?? current_user();
+$name = $_SESSION['full_name'] ?? current_user();
 
 require __DIR__ . '/../components/header.php';
 render_page_head('Home');
@@ -23,11 +19,7 @@ render_flash();
         <div class="card-header"><h2 id="home-h" class="card-heading">Welcome, <?= e($name) ?></h2></div>
         <div class="card-body">
             <p class="mb-2">You are signed in as <strong><?= e(current_role()) ?></strong>.</p>
-            <?php if ($module): ?>
-                <p class="mb-0">The <?= e($module) ?> module for your role is not available yet. Ask the system administrator when it will be turned on.</p>
-            <?php else: ?>
-                <p class="mb-0">No pages are available for your role. Ask the system administrator to check your account.</p>
-            <?php endif; ?>
+            <p class="mb-0">No pages are available for your role. Ask the system administrator to check your account.</p>
         </div>
     </section>
 

@@ -5,6 +5,8 @@
  * Written for PHP 7.4 or newer.
  */
 require_once __DIR__ . '/../../config/config.php';   // constants, time zone and db()
+//require_once __DIR__ . '/../../libs/PHPMailer/language/phpmailer.lang-st_br.php';
+
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_set_cookie_params([
@@ -84,8 +86,8 @@ function current_role(): string
  * What each role may do. Pages ask can('users.manage'), never "is this an admin?",
  * so changing who may do what is a one-line edit here.
  *
- * The Window Staff module (queue.release) is not built yet; its
- * permission is listed so the role is ready for it.
+ * Window Staff (queue.release) work the Window page: they call numbers
+ * and release rice, which takes it out of stock.
  */
 function role_permissions(string $role): array
 {
@@ -96,10 +98,10 @@ function role_permissions(string $role): array
                 'dashboard.view', 'users.manage',
                 'logs.view', 'logs.technical', 'logs.export',
                 'settings.business', 'settings.security',
-                'health.view', 'backup.run',
+                'health.view', 'backup.run', 'display.manage',
             ],
             MANAGEMENT_ROLE => [
-                'dashboard.view', 'forecast.view', 'history.manage', 'inventory.view', 'inventory.void', 'reservations.view',
+                'dashboard.view', 'forecast.view', 'history.manage', 'inventory.view', 'inventory.void', 'reservations.view', 'queue.view', 'display.manage',
                 'users.manage', 'logs.view', 'settings.business',
             ],
             ENCODER_ROLE     => ['inventory.entry'],   // enters weighings; voids only their own entries from today
@@ -137,6 +139,9 @@ function landing_page(): string
     }
     if (can('reservations.manage')) {
         return 'reservations';
+    }
+    if (can('queue.release')) {
+        return 'window';
     }
     return can('dashboard.view') ? 'dashboard' : 'home';
 }

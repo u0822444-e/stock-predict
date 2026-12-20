@@ -182,10 +182,14 @@ $statusLabel = function (array $r) use ($today): array {
     if ($r['status'] === 'queued' && $r['queue_date'] < $today) {
         return ['text-muted', 'Expired'];
     }
+    if ($r['status'] === 'serving') {
+        return ['st-warn', 'Being served' . (!empty($r['window_no']) ? ' (Window ' . (int) $r['window_no'] . ')' : '')];
+    }
+    if ($r['status'] === 'released') {
+        return ['st-ok', 'Released' . (isset($r['released_kg']) && $r['released_kg'] !== null ? ' (' . rtrim(rtrim(number_format((float) $r['released_kg'], 2), '0'), '.') . ' kg)' : '')];
+    }
     return [
         'queued'    => ['st-info', 'Waiting'],
-        'serving'   => ['st-warn', 'Being served'],
-        'released'  => ['st-ok', 'Released'],
         'cancelled' => ['text-muted', 'Cancelled'],
     ][$r['status']];
 };
@@ -224,6 +228,7 @@ if (!$pdo || $loadError) {
                         <label class="form-label" for="coupon">Coupon control number</label>
                         <input type="text" id="coupon" name="coupon" class="form-control coupon-input" maxlength="40"
                                value="<?= e($old['coupon']) ?>" placeholder="As printed on the coupon" autocapitalize="characters" spellcheck="false" required>
+                        <div class="form-text">Spaces and dashes are ignored when checking whether a coupon was already used.</div>
                     </div>
 
                     <div class="mb-3">
@@ -260,7 +265,8 @@ if (!$pdo || $loadError) {
                     </div>
 
                     <button type="submit" class="btn btn-primary btn-lg w-100" id="res-submit">Reserve and print queue slip</button>
-                    </form>
+                    <p class="form-text mt-2 mb-0">No names, phone numbers or ID numbers are collected. The coupon control number identifies the reservation, and the consumer is called by queue number.</p>
+                </form>
             </section>
         </div>
         <?php endif; ?>

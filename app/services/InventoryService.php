@@ -17,12 +17,14 @@ class InventoryService
     /**
      * sign   +1 adds to stock, -1 removes it
      * column the stock_history column the month's total is closed into
+     * entry  true = an encoder can type it in; false = posted by another module
+     *        (releases are posted by the Window page, one per consumer)
      */
     const TYPES = [
-        'receive_farmer' => ['label' => 'Received from farmers',          'short' => 'From farmers',  'sign' =>  1, 'prefix' => 'RF', 'commodity' => 'Palay', 'party' => 'Farmer',                  'column' => 'incoming_kg'],
-        'to_mill'        => ['label' => 'Sent to mill',                   'short' => 'To mill',       'sign' => -1, 'prefix' => 'SM', 'commodity' => 'Palay', 'party' => 'Mill',                    'column' => 'milling_in_kg'],
-        'from_mill'      => ['label' => 'Received from mill (milled rice)', 'short' => 'From mill',   'sign' =>  1, 'prefix' => 'RM', 'commodity' => 'Rice',  'party' => 'Mill',                    'column' => 'milling_out_kg'],
-        'release'        => ['label' => 'Released to consumers',          'short' => 'To consumers',  'sign' => -1, 'prefix' => 'RC', 'commodity' => 'Rice',  'party' => 'Window or consumer batch', 'column' => 'outgoing_kg'],
+        'receive_farmer' => ['label' => 'Received from farmers',          'short' => 'From farmers',  'sign' =>  1, 'prefix' => 'RF', 'commodity' => 'Palay', 'party' => 'Farmer',                  'column' => 'incoming_kg',   'entry' => true],
+        'to_mill'        => ['label' => 'Sent to mill',                   'short' => 'To mill',       'sign' => -1, 'prefix' => 'SM', 'commodity' => 'Palay', 'party' => 'Mill',                    'column' => 'milling_in_kg', 'entry' => true],
+        'from_mill'      => ['label' => 'Received from mill (milled rice)', 'short' => 'From mill',   'sign' =>  1, 'prefix' => 'RM', 'commodity' => 'Rice',  'party' => 'Mill',                    'column' => 'milling_out_kg', 'entry' => true],
+        'release'        => ['label' => 'Released to consumers',          'short' => 'To consumers',  'sign' => -1, 'prefix' => 'RC', 'commodity' => 'Rice',  'party' => 'Window',                  'column' => 'outgoing_kg',   'entry' => false],
     ];
 
     const MAX_KG        = 5000000;   // one weighing above this is certainly a typing error
@@ -94,18 +96,46 @@ class InventoryService
 
     /**
      * Validate and post one entry.
-     * @param array $in type, commodity, date, quantity, sacks, party, reference, remarks, confirm_large
+     * Anything that takes stock out holds the "nfa_stock" lock while it checks and posts, so two
+     * windows and an encoder can never both spend the same last kilograms. The lock is re-entrant,
+     * so a caller that already holds it (the Window release) can call this safely.
+     *
+     * @param array $in   type, commodity, date, quantity, sacks, party, reference, remarks, confirm_large
+     * @param array $opts system => true when another module posts the entry (a window release):
+     *                    allows types encoders cannot type, and skips the large-weight and
+     *                    double-click checks, which exist to catch typing mistakes
      * @return array{ok:bool,errors:string[],needs_confirm:bool,id:int,txn_no:string,kg:float}
      */
-    public static function record(PDO $pdo, array $in, string $by, int $largeKg): array
+    public static function record(PDO $pdo, array $in, string $by, int $largeKg, array $opts = []): array
     {
+        $def    = self::TYPES[(string) ($in['type'] ?? '')] ?? null;
+        $locked = false;
+        if ($def && $def['sign'] < 0) {
+            if (!(int) $pdo->query("SELECT GET_LOCK('nfa_stock', 5)")->fetchColumn()) {
+                return ['ok' => false, 'errors' => ['The system is busy. Try again in a moment.'], 'needs_confirm' => false, 'id' => 0, 'txn_no' => '', 'kg' => 0.0];
+            }
+            $locked = true;
+        }
+        try {
+            return self::post($pdo, $in, $by, $largeKg, $opts);
+        } finally {
+            if ($locked) {
+                $pdo->query("SELECT RELEASE_LOCK('nfa_stock')");
+            }
+        }
+    }
+
+    private static function post(PDO $pdo, array $in, string $by, int $largeKg, array $opts): array
+    {
+        $system = !empty($opts['system']);
         $out = ['ok' => false, 'errors' => [], 'needs_confirm' => false, 'id' => 0, 'txn_no' => '', 'kg' => 0.0];
         $err = [];
 
         $type = (string) ($in['type'] ?? '');
         $def  = self::TYPES[$type] ?? null;
-        if (!$def) {
+        if (!$def || (!$system && empty($def['entry']))) {
             $err[] = 'Choose what kind of entry this is.';
+            $def = null;
         }
 
         $commodity = trim((string) ($in['commodity'] ?? ''));
@@ -170,12 +200,12 @@ class InventoryService
             }
         }
 
-        if (!$err && $largeKg > 0 && $qty > $largeKg && empty($in['confirm_large'])) {
+        if (!$err && !$system && $largeKg > 0 && $qty > $largeKg && empty($in['confirm_large'])) {
             $out['needs_confirm'] = true;
             $err[] = 'This is a large entry (' . number_format($qty, 0) . ' kg). Check the weight, then tick the box to confirm.';
         }
 
-        if (!$err) {
+        if (!$err && !$system) {
             $st = $pdo->prepare(
                 "SELECT txn_no FROM inventory_transactions
                  WHERE created_by = ? AND type = ? AND commodity = ? AND quantity_kg = ? AND txn_date = ?
@@ -192,12 +222,16 @@ class InventoryService
             return $out;
         }
 
-        $pdo->beginTransaction();
+        $own = !$pdo->inTransaction();   // a caller may already have a transaction open
+        if ($own) {
+            $pdo->beginTransaction();
+        }
         try {
             $pdo->prepare(
                 "INSERT INTO inventory_transactions
-                    (type, commodity, txn_date, quantity_kg, sacks, party, reference, remarks, status, created_by, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, NOW())"
+                    (type, commodity, txn_date, quantity_kg, sacks, party, reference, remarks, "
+                . ($system ? 'source, ' : '') . "status, created_by, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, " . ($system ? "'window', " : '') . "'posted', ?, NOW())"
             )->execute([
                 $type, $commodity, $date, $qty, $sacks,
                 $party !== '' ? $party : null,
@@ -208,9 +242,11 @@ class InventoryService
             $id    = (int) $pdo->lastInsertId();
             $txnNo = $def['prefix'] . '-' . str_pad((string) $id, 6, '0', STR_PAD_LEFT);
             $pdo->prepare('UPDATE inventory_transactions SET txn_no = ? WHERE id = ?')->execute([$txnNo, $id]);
-            $pdo->commit();
+            if ($own) {
+                $pdo->commit();
+            }
         } catch (Throwable $ex) {
-            if ($pdo->inTransaction()) {
+            if ($own && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             throw $ex;
@@ -246,6 +282,9 @@ class InventoryService
         }
         if (!$any && (strcasecmp($t['created_by'], $by) !== 0 || substr($t['created_at'], 0, 10) !== date('Y-m-d'))) {
             return $fail('You can only void your own entries from today. Ask Management to void ' . $t['txn_no'] . '.');
+        }
+        if (($t['source'] ?? 'entry') === 'window') {
+            return $fail($t['txn_no'] . ' was posted by a release at the window and belongs to a reservation, so it cannot be voided here.');
         }
         if (self::monthClosed($pdo, $t['commodity'], $t['txn_date'])) {
             return $fail(date('F Y', strtotime($t['txn_date'])) . ' has been closed, so ' . $t['txn_no'] . ' cannot be voided. Correct it in Historical Data.');

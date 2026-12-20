@@ -13,10 +13,11 @@ require_permission('settings.business', 'settings.security');
 $pdo         = db();
 $pageTitle   = 'Settings';
 $currentPage = 'settings';
+$pageScripts = ['settings.js'];
 
 $groups = [
     'Service windows' => [
-        'window_count'           => ['label' => 'Number of service windows', 'type' => 'int',  'min' => 1, 'max' => 20,   'default' => '4',     'help' => 'Windows that can serve customers at the same time.'],
+        'window_count'           => ['label' => 'Number of service windows', 'type' => 'int',  'min' => 1, 'max' => 20,   'default' => '2',     'help' => 'Windows that can serve customers at the same time (Window 1 to this number).'],
         'window_open'            => ['label' => 'Windows open',              'type' => 'time',                              'default' => '08:00', 'help' => 'Start of the daily service period.'],
         'window_close'           => ['label' => 'Windows close',             'type' => 'time',                              'default' => '17:00', 'help' => 'End of the daily service period.'],
         'purchase_limit_kg'      => ['label' => 'Purchase limit per customer', 'type' => 'int', 'min' => 1, 'max' => 1000, 'default' => '50',    'unit' => 'kg', 'help' => 'Maximum quantity released in a single transaction.'],
@@ -100,6 +101,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (!csrf_valid()) {
         flash_set('danger', 'The form expired. Reload the page and try again.');
+        redirect('settings');
+    }
+
+    /* The waiting-area display link has its own button and is not part of the settings form. */
+    if (($_POST['action'] ?? '') === 'display_key') {
+        if (!can('display.manage')) {
+            flash_set('danger', 'You do not have permission to do that.');
+            redirect('settings');
+        }
+        try {
+            $replacing = !empty($stored['display_key']);
+            $pdo->prepare(
+                'INSERT INTO settings (setting_key, setting_value, updated_by, updated_at) VALUES (?, ?, ?, NOW())
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by), updated_at = NOW()'
+            )->execute(['display_key', bin2hex(random_bytes(16)), current_user()]);
+            audit_log($pdo, 'update', ($replacing ? 'Replaced' : 'Created') . ' the waiting-area display link', 'System Settings');
+            flash_set('success', $replacing
+                ? 'A new display link was created. Screens using the old link have stopped working: open the new link on each one.'
+                : 'The display link was created.');
+        } catch (Throwable $ex) {
+            error_log('[settings] ' . $ex->getMessage());
+            flash_set('danger', 'The display link could not be created.');
+        }
         redirect('settings');
     }
 
@@ -238,5 +262,62 @@ if ($errors) {
             <a class="btn btn-outline-secondary" href="<?= e(page_url('settings')) ?>">Discard changes</a>
         </div>
     </form>
+
+    <?php if (can('display.manage')):
+        $displayKey = (string) ($stored['display_key'] ?? '');
+        $host   = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $displayUrl = $scheme . '://' . $host . app_base() . '/index.php?page=display&key=' . $displayKey; ?>
+    <section class="card mb-3" aria-labelledby="display-h">
+        <div class="card-header"><h2 id="display-h" class="card-heading">Waiting-area display</h2></div>
+        <div class="card-body">
+            <p class="mb-2">A TV or monitor facing consumers can show what each window is serving and announce every call out loud.
+                It has no login, so it is opened with a private link.</p>
+            <?php if ($displayKey === ''): ?>
+                <form method="post">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="display_key">
+                    <button type="submit" class="btn btn-primary">Create the display link</button>
+                </form>
+            <?php else: ?>
+                <label class="form-label" for="display-url">Display link</label>
+                <div class="input-group mb-2">
+                    <input type="text" id="display-url" class="form-control" value="<?= e($displayUrl) ?>" readonly>
+                    <button type="button" class="btn btn-outline-secondary" id="copy-display">Copy</button>
+                    <a class="btn btn-outline-secondary" href="<?= e($displayUrl) ?>" target="_blank" rel="noopener">Open</a>
+                </div>
+                <ul class="small text-muted ps-3 mb-3">
+                    <li>On the TV's computer, replace <code><?= e($host) ?></code> with this server's address on your network, for example <code>192.168.1.10</code>.</li>
+                    <li>Open the link, then tap <strong>Tap here to start</strong> once. Browsers only allow sound after a tap.</li>
+                    <li>Add <code>&amp;lang=fil</code> to the end for Filipino announcements, or <code>&amp;lang=both</code> for English then Filipino.</li>
+                    <li>Anyone with the link can view the screen, which shows only queue numbers. Create a new link if it gets out.</li>
+                </ul>
+                <form method="post" data-confirm-title="Create a new display link"
+                      data-confirm-message="The old link stops working immediately. Every screen has to be opened again with the new link."
+                      data-confirm-button="Create new link" data-confirm-danger>
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="display_key">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Create a new link</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="confirmTitle">Confirm</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body"><p id="confirmMessage" class="mb-0"></p></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="confirmCancel">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="confirmOk">Confirm</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
 
 <?php require __DIR__ . '/../components/footer.php'; ?>

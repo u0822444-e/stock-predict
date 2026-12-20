@@ -18,7 +18,8 @@ $pageScripts = ['inventory.js'];
 $canEnter    = can('inventory.entry');
 $canVoidAny  = can('inventory.void');
 $me          = current_user();
-$types       = InventoryService::TYPES;
+$types       = InventoryService::TYPES;                                  // everything the ledger holds
+$entryTypes  = array_filter($types, function ($t) { return !empty($t['entry']); });   // what an encoder may type in
 $perPage     = 25;
 $today       = date('Y-m-d');
 $oldest      = date('Y-m-d', strtotime('-' . InventoryService::BACKDATE_DAYS . ' days'));
@@ -178,12 +179,12 @@ $keep = ['from' => $fFrom, 'to' => $fTo, 'type' => $fType, 'status' => $fStatus,
 if ($old['commodity'] === '' && isset($types[$old['type']])) {
     $old['commodity'] = $types[$old['type']]['commodity'];
 }
-if (!isset($types[$old['type']])) {
+if (!isset($entryTypes[$old['type']])) {
     $old['type'] = 'receive_farmer';
 }
 
 $typeMeta = [];
-foreach ($types as $key => $def) {
+foreach ($entryTypes as $key => $def) {
     $typeMeta[$key] = ['commodity' => $def['commodity'], 'party' => $def['party']];
 }
 $footerInline = 'window.INV = ' . json_encode(['parties' => $parties, 'types' => $typeMeta],
@@ -221,7 +222,7 @@ if (!$pdo || $loadError) {
                     <div class="mb-3">
                         <span class="form-label d-block" id="type-label">What are you recording?</span>
                         <div class="type-picker" role="radiogroup" aria-labelledby="type-label">
-                            <?php foreach ($types as $key => $def): ?>
+                            <?php foreach ($entryTypes as $key => $def): ?>
                                 <input type="radio" class="btn-check" name="type" id="type-<?= e($key) ?>" value="<?= e($key) ?>"
                                        <?= $old['type'] === $key ? 'checked' : '' ?>>
                                 <label class="btn btn-outline-primary" for="type-<?= e($key) ?>"><?= e($def['label']) ?></label>

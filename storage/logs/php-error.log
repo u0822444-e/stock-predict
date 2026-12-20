@@ -22,3 +22,16 @@ Stack trace:
 #1 {main}
   thrown in C:\xampp\htdocs\stock-predict\views\pages\forecast.php on line 11
 [16-Dec-2026 14:11:51 Asia/Manila] [reservations] SQLSTATE[42S22]: Column not found: 1054 Unknown column 'coupon_key' in 'SELECT'
+[20-Dec-2026 10:14:06 Asia/Manila] PHP Warning:  require_once(C:\xampp\htdocs\stock-predict\app\helpers/../../libs/phpmailer.lang-st_br.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\app\helpers\helpers.php on line 8
+[20-Dec-2026 10:14:06 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\app\helpers/../../libs/phpmailer.lang-st_br.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\app\helpers\helpers.php:8
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(8): require_once()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\app\helpers\helpers.php on line 8
+[20-Dec-2026 10:24:42 Asia/Manila] PHP Warning:  http_response_code(): Calling http_response_code() after header('HTTP/...') has no effect in C:\xampp\htdocs\stock-predict\libs\PHPMailer\language\phpmailer.lang-st_br.php on line 417
+[20-Dec-2026 10:31:07 Asia/Manila] PHP Warning:  require(C:\xampp\htdocs\stock-predict\views\pages/window-side.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\views\pages\window.php on line 306
+[20-Dec-2026 10:31:07 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\views\pages/window-side.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\views\pages\window.php:306
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(69): require()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\views\pages\window.php on line 306

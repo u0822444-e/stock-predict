@@ -146,6 +146,23 @@ class QueueService
         return ['ok' => true, 'error' => '', 'queue_no' => $row['queue_no'], 'skips' => (int) $row['skips'] + 1];
     }
 
+    /**
+     * Call the number again (the consumer did not hear). The waiting-area display announces
+     * it again because the call time changes.
+     */
+    public static function recall(PDO $pdo, int $id, int $window): array
+    {
+        $r = self::mine($pdo, $id, $window);
+        if (!$r['ok']) {
+            return $r;
+        }
+        $pdo->prepare(
+            "UPDATE reservations SET called_at = GREATEST(NOW(), called_at + INTERVAL 1 SECOND)
+             WHERE id = ? AND status = 'serving' AND window_no = ?"
+        )->execute([$id, $window]);
+        return ['ok' => true, 'error' => '', 'queue_no' => $r['row']['queue_no']];
+    }
+
     /** The consumer never came: cancel the reservation, which frees the rice and the coupon. */
     public static function noShow(PDO $pdo, int $id, int $window, string $by): array
     {
@@ -271,11 +288,56 @@ class QueueService
         $st->execute([date('Y-m-d')]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $w = (int) $r['window_no'];
-            if (isset($out[$w])) {
+            if (array_key_exists($w, $out)) {   // not isset(): an idle window's slot is null
                 $out[$w] = $r;
             }
         }
         return $out;
+    }
+
+    /**
+     * Everything the waiting-area display shows, as plain data. Only queue numbers and line
+     * names: no coupon numbers, no staff names.
+     * "event" changes every time a window calls a number (or calls it again), which is how the
+     * display knows when to announce.
+     */
+    public static function snapshot(PDO $pdo, int $windowCount, array $hours): array
+    {
+        $cats = ReservationService::CATEGORIES;
+
+        $windows = [];
+        foreach (self::overview($pdo, $windowCount) as $no => $r) {
+            $windows[] = [
+                'no'    => (int) $no,
+                'queue' => $r ? $r['queue_no'] : null,
+                'line'  => $r ? $cats[$r['category']]['label'] : null,
+                'event' => $r ? $r['id'] . '|' . strtotime($r['called_at']) : null,
+            ];
+        }
+
+        $next = [];
+        foreach (self::waiting($pdo, array_keys($cats), 8) as $r) {
+            $next[] = ['queue' => $r['queue_no'], 'line' => $cats[$r['category']]['label']];
+        }
+
+        $st = $pdo->prepare("SELECT category, COUNT(*) FROM reservations WHERE queue_date = ? AND status = 'queued' GROUP BY category");
+        $st->execute([date('Y-m-d')]);
+        $counts = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+        $waiting = ['total' => 0];
+        foreach (array_keys($cats) as $key) {
+            $waiting[$key] = (int) ($counts[$key] ?? 0);
+            $waiting['total'] += $waiting[$key];
+        }
+
+        return [
+            'epoch'   => time(),
+            'date'    => date('l, F j, Y'),
+            'open'    => date('H:i') >= $hours['open'] && date('H:i') < $hours['close'],
+            'hours'   => date('g:i A', strtotime($hours['open'])) . ' to ' . date('g:i A', strtotime($hours['close'])),
+            'windows' => $windows,
+            'next'    => $next,
+            'waiting' => $waiting,
+        ];
     }
 
     /** Releases made today (optionally for one window), newest first, plus totals per window. */

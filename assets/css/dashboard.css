@@ -231,6 +231,24 @@ a:focus-visible,
 /* Reservation entry */
 .type-picker.three { grid-template-columns: repeat(3, 1fr); }
 .type-picker .cat-hint { font-size: .7rem; opacity: .85; margin-top: .15rem; line-height: 1.15; }
+/* Window page */
+.now-number {
+    text-align: center;
+    font-size: 4.5rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: .02em;
+    color: var(--ink);
+}
+.window-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: .6rem;
+}
+.call-next { font-size: 1.35rem; padding: 1rem; }
+.btn-outline-danger { color: var(--bad); border-color: var(--bad); }
+.btn-outline-danger:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
+.table-active > * { background: #eef1f8 !important; }
 .coupon-input {
     font-family: ui-monospace, Consolas, "Courier New", monospace;
     font-size: 1.35rem;
