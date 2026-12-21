@@ -35,3 +35,15 @@ Stack trace:
 #0 C:\xampp\htdocs\stock-predict\index.php(69): require()
 #1 {main}
   thrown in C:\xampp\htdocs\stock-predict\views\pages\window.php on line 306
+[21-Dec-2026 13:49:41 Asia/Manila] PHP Warning:  require(C:\xampp\htdocs\stock-predict\views\pages/../components/window-side.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\views\pages\window.php on line 324
+[21-Dec-2026 13:49:41 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\views\pages/../components/window-side.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\views\pages\window.php:324
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(75): require()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\views\pages\window.php on line 324
+[21-Dec-2026 13:52:10 Asia/Manila] PHP Warning:  require(C:\xampp\htdocs\stock-predict\views\pages/../components/queue-ticket.php): Failed to open stream: No such file or directory in C:\xampp\htdocs\stock-predict\views\pages\reservations.php on line 51
+[21-Dec-2026 13:52:10 Asia/Manila] PHP Fatal error:  Uncaught Error: Failed opening required 'C:\xampp\htdocs\stock-predict\views\pages/../components/queue-ticket.php' (include_path='C:\xampp\php\PEAR') in C:\xampp\htdocs\stock-predict\views\pages\reservations.php:51
+Stack trace:
+#0 C:\xampp\htdocs\stock-predict\index.php(75): require()
+#1 {main}
+  thrown in C:\xampp\htdocs\stock-predict\views\pages\reservations.php on line 51

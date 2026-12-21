@@ -228,7 +228,6 @@ if (!$pdo || $loadError) {
                         <label class="form-label" for="coupon">Coupon control number</label>
                         <input type="text" id="coupon" name="coupon" class="form-control coupon-input" maxlength="40"
                                value="<?= e($old['coupon']) ?>" placeholder="As printed on the coupon" autocapitalize="characters" spellcheck="false" required>
-                        <div class="form-text">Spaces and dashes are ignored when checking whether a coupon was already used.</div>
                     </div>
 
                     <div class="mb-3">
@@ -256,16 +255,14 @@ if (!$pdo || $loadError) {
                             <label class="form-label" for="quantity" id="qty-label">Quantity (kg)</label>
                             <input type="text" inputmode="decimal" id="quantity" name="quantity" class="form-control input-lg-num"
                                    value="<?= e($old['quantity']) ?>" required>
-                            <div class="form-text" id="qty-hint"></div>
                         </div>
                         <div class="col-6">
                             <label class="form-label" for="date">For date</label>
                             <input type="date" id="date" name="date" class="form-control" min="<?= e($today) ?>" max="<?= e($maxDate) ?>" value="<?= e($old['date']) ?>" required>
                         </div>
-                    </div>
+                    </div>  
 
                     <button type="submit" class="btn btn-primary btn-lg w-100" id="res-submit">Reserve and print queue slip</button>
-                    <p class="form-text mt-2 mb-0">No names, phone numbers or ID numbers are collected. The coupon control number identifies the reservation, and the consumer is called by queue number.</p>
                 </form>
             </section>
         </div>

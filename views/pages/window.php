@@ -304,7 +304,7 @@ if (!$pdo || $loadError) {
                                     <?php if ($waiting): ?>Call next: <strong><?= e($waiting[0]['queue_no']) ?></strong><?php else: ?>Nobody is waiting<?php endif; ?>
                                 </button>
                             </form>
-                            <p class="text-muted small mt-2 mb-3">Priority line first, then everyone else in the order they reserved.</p>
+                            <p class="text-muted small mt-2 mb-3"></p>
 
                             <form method="post" class="row g-2 align-items-end">
                                 <?= csrf_field() ?>
@@ -335,7 +335,7 @@ if (!$pdo || $loadError) {
         <div class="col-lg-7">
             <section class="card" aria-labelledby="wait-h">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <h2 id="wait-h" class="card-heading">Waiting<?= $canWork ? ' in your lines' : '' ?>, in calling order</h2>
+                    <h2 id="wait-h" class="card-heading">Waiting</h2>
                     <span class="text-muted small">
                         <?php foreach ($cats as $key => $c): ?><?= e($c['label']) ?> <?= (int) ($counts[$key] ?? 0) ?><?= $key !== array_key_last($cats) ? ', ' : '' ?><?php endforeach; ?>
                     </span>

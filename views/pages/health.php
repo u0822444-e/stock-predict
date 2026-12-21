@@ -307,10 +307,6 @@ render_flash();
                 </tbody>
             </table>
         </div>
-        <div class="card-footer text-muted small">
-            Files are kept for <?= (int) $retentionDays ?> days (Settings, "Keep backups for"); the newest successful backup is never deleted.
-            To restore, import the .sql file in phpMyAdmin (unzip .gz first). Backups contain password hashes, so store copies securely.
-        </div>
     </section>
 
     <section class="card" aria-labelledby="env-h">

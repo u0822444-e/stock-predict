@@ -21,9 +21,9 @@ class ReservationService
     const SACK_KG   = 50;
 
     const CATEGORIES = [
-        'regular'  => ['label' => 'Regular',  'prefix' => 'R', 'unit' => 'kg',    'hint' => 'Household purchase by weight'],
-        'sack'     => ['label' => 'Sack',     'prefix' => 'S', 'unit' => 'sacks', 'hint' => 'Whole 50 kg sacks'],
-        'priority' => ['label' => 'Priority', 'prefix' => 'P', 'unit' => 'kg',    'hint' => 'Senior citizen, PWD, solo parent or pregnant'],
+        'regular'  => ['label' => 'Regular',  'prefix' => 'R', 'unit' => 'kg',    'hint' => ''],
+        'sack'     => ['label' => 'Sack',     'prefix' => 'S', 'unit' => 'sacks', 'hint' => ''],
+        'priority' => ['label' => 'Priority', 'prefix' => 'P', 'unit' => 'kg',    'hint' => ''],
     ];
 
     /**

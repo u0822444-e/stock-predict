@@ -271,8 +271,6 @@ if ($errors) {
     <section class="card mb-3" aria-labelledby="display-h">
         <div class="card-header"><h2 id="display-h" class="card-heading">Waiting-area display</h2></div>
         <div class="card-body">
-            <p class="mb-2">A TV or monitor facing consumers can show what each window is serving and announce every call out loud.
-                It has no login, so it is opened with a private link.</p>
             <?php if ($displayKey === ''): ?>
                 <form method="post">
                     <?= csrf_field() ?>
