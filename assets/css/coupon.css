@@ -1,0 +1,94 @@
+/* Coupon sheets: ten per A4 page, two columns by five rows. */
+:root { --ink: #222642; --muted: #5f6877; }
+* { box-sizing: border-box; }
+
+body.coupon-page {
+    margin: 0;
+    padding: 1rem;
+    background: #e9ebf0;
+    color: #1f2430;
+    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 12px;
+}
+
+.toolbar {
+    max-width: 194mm;
+    margin: 0 auto .75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    align-items: center;
+}
+.toolbar button {
+    background: #3D5284;
+    color: #fff;
+    border: 0;
+    border-radius: 2px;
+    padding: .5rem 1rem;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.toolbar a { color: #3D5284; font-size: 14px; }
+.tb-note { color: var(--muted); font-size: 13px; }
+.reprint-note {
+    max-width: 194mm;
+    margin: 0 auto 1rem;
+    padding: .5rem .75rem;
+    background: #fcf3dc;
+    border: 1px solid #e6cf8f;
+    color: #5f4708;
+    font-size: 13px;
+}
+
+.page {
+    width: 194mm;
+    margin: 0 auto 1rem;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .2);
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(2, 97mm);
+    grid-auto-rows: 52mm;
+}
+
+.coupon {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 3mm 4mm 2.5mm;
+    border: 1px dashed #777;
+    overflow: hidden;
+}
+.c-head { display: flex; align-items: center; gap: 2.5mm; line-height: 1.2; }
+.c-head strong { display: block; font-size: 10.5pt; color: var(--ink); }
+.c-head span { color: var(--muted); font-size: 8.5pt; }
+.c-label {
+    margin-top: 1mm;
+    text-align: center;
+    color: var(--muted);
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+}
+.c-no {
+    text-align: center;
+    font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 17pt;
+    font-weight: 700;
+    letter-spacing: .05em;
+    color: var(--ink);
+}
+.c-bar svg { display: block; width: 100%; height: 13mm; }
+.c-foot { display: flex; flex-direction: column; color: var(--muted); font-size: 7pt; line-height: 1.25; }
+
+@media print {
+    @page { size: A4; margin: 8mm; }
+    body.coupon-page { background: #fff; padding: 0; }
+    .no-print { display: none !important; }
+    .page { width: auto; margin: 0; box-shadow: none; page-break-after: always; break-after: page; }
+    .page:last-of-type { page-break-after: auto; break-after: auto; }
+    .grid { grid-template-columns: repeat(2, 1fr); }
+    .coupon { break-inside: avoid; }
+}   
